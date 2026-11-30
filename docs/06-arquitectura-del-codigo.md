@@ -186,13 +186,13 @@ worker/
     │   ├── post/  blog/  newsletter/  quote/  carousel/
     │   └── clip/
     │       ├── steps/                # decide, extract, analyze, compose, verify
-    │       └── domain/               # timeline, faces, camera_path, sendcmd, path_checks, verify, captions_ass, caption_checks, render_plan, ffmpeg_args
+    │       └── domain/               # timeline, faces, camera_path, sendcmd, path_checks, verify, captions_ass, caption_checks, loudness, audio_checks, render_plan, ffmpeg_args
     └── adapters/
         ├── db/                       # psycopg: repositorios y la cola
         ├── llm/anthropic.py
         ├── transcription/assemblyai.py
         ├── storage/s3.py
-        └── media/                    # ffmpeg.py, libass.py (subtítulos: copiar, medir, leer el registro), clip_probe.py, mediapipe_faces.py (pyright basic), face_preview.py, playwright_render.py
+        └── media/                    # ffmpeg.py (también mide el loudness), libass.py (subtítulos: copiar, medir, leer el registro), clip_probe.py (video y audio del clip), mediapipe_faces.py (pyright basic), face_preview.py, playwright_render.py
 ```
 
 ### 5.2 Reglas de dependencia
@@ -296,7 +296,7 @@ Los archivos generados se guardan en el repo. CI los vuelve a generar y falla si
 | Dominio del worker | pytest | Planificador, transiciones, timeline, camino de cámara, ASS, plan de render, argumentos de FFmpeg, verificación de cifras | `worker/tests/unit` |
 | Pasos del worker | pytest + adaptadores falsos | Cada handler con respuestas grabadas de Claude y AssemblyAI | `worker/tests/unit` |
 | Cola y repositorios | pytest + Supabase local | Toma sin duplicados, leases, dependencias, tope de costo | `worker/tests/integration` |
-| Render | pytest + FFmpeg real | Video sintético de FFmpeg (`testsrc2`, sin la grabación de prueba) → `ffprobe` y cada fotograma contra su ventana (resolución, duración, loudness). Todo filtro nuevo de FFmpeg lleva su prueba aquí; el CI usa FFmpeg 9.0.2 fijo (sha256) y ahí la prueba falla en vez de saltarse si falta (T2.3) | `worker/tests/integration` |
+| Render | pytest + FFmpeg real | Video sintético de FFmpeg (`testsrc2`, sin la grabación de prueba) → `ffprobe` y cada fotograma contra su ventana (resolución, duración, loudness). Todo filtro nuevo de FFmpeg lleva su prueba aquí; el CI usa FFmpeg 9.0.2 fijo (sha256) y ahí la prueba falla en vez de saltarse si falta (T2.3). Cada prueba se comprueba quitando la pieza que protege, que debe hacerla fallar; el video o audio sintético tiene que provocar el caso que esa pieza resuelve y parecerse al material real en lo que importa (T2.5, 30 nov 2026: con clics de 2 kHz, sin picos entre muestras, quitar el sobremuestreo del limitador no fallaba; con clics de 5 ms que cargaban el volumen, el clip quedó en −17,7 LUFS) | `worker/tests/integration` |
 | SQL, RLS y `rpc` | pgTAP | Cada rol ve solo lo suyo; transiciones válidas e inválidas | `supabase/tests` |
 | Dominio de la web | Vitest | Reglas puras (vista previa del spec combinado, diferencias entre versiones) | junto al módulo |
 | Componentes | Vitest + Testing Library | Solo los de lógica no trivial (tarjeta de pieza, editor de subtítulos) | junto al módulo |

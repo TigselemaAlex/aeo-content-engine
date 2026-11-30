@@ -51,6 +51,10 @@ Reglas para las explicaciones:
 | **MediaPipe** | Librería de Google que detecta caras en imágenes. |
 | **Transcripción con tiempos** | El texto del video donde cada palabra trae el momento exacto en que se dijo. |
 | **9:16** | Formato vertical (como TikTok o Reels): 1080 de ancho por 1920 de alto. |
+| **dB (decibel)** | La unidad para subir o bajar el volumen: +6 dB es aproximadamente el doble de amplitud de la onda, −6 dB la mitad. |
+| **LUFS** | Una medida del volumen que oye la gente, no del que marca el medidor. Los videos de redes se normalizan a −14 LUFS para que todos suenen parecido. |
+| **dBTP (pico real)** | El punto más alto de la onda de sonido, incluso entre dos muestras. Si pasa de 0 dBTP el sonido se recorta y suena sucio; aquí el tope es −1. |
+| **Limitador** | Un filtro que baja solo los golpes de volumen (consonantes, aplausos) para que no pasen de un techo, sin tocar el resto. |
 | **Sprint** | Un bloque de 2 semanas con un objetivo que se puede mostrar al final. |
 
 ---
@@ -275,9 +279,9 @@ La Fase 1 queda en 4 sprints (8 semanas) en lugar de las 4 a 5 semanas del resum
 **Qué vas a aprender:** qué es el "volumen percibido" (LUFS) y cómo FFmpeg lo mide y lo ajusta.
 
 1. Medir el volumen del audio actual con FFmpeg.
-2. Normalizarlo a −14 LUFS en dos pasadas (primero mide, después ajusta).
-3. Verificar el resultado midiendo de nuevo. ✔ Entre −15 y −13.
-4. Guidepost no usa efectos de sonido: confirmar que no se agrega nada.
+2. Normalizarlo a −14 LUFS en dos pasadas (primero mide, después ajusta). *Resuelto en la T2.5: dentro de `compose`, ganancia fija con lo medido en el intermedio + limitador de picos a −2 dBTP, AAC a 256 kbps (`03` §5.6).*
+3. Verificar el resultado midiendo de nuevo. ✔ Entre −15 y −13. *`verify-clip` lo mide con `ebur128`, junto con el pico (≤ −1 dBTP) y el corrimiento (`03` §5.7).*
+4. Guidepost no usa efectos de sonido: confirmar que no se agrega nada. *Se mide: `verify-clip` compara el audio del clip con el del intermedio en ventanas de 100 ms (`03` §5.7).*
 
 **Terminaste cuando:** el clip final mide −14 ± 1 LUFS (experimento 5).
 
@@ -302,7 +306,7 @@ La Fase 1 queda en 4 sprints (8 semanas) en lugar de las 4 a 5 semanas del resum
 
 **Qué vas a construir:** un solo comando que va del video al clip final, y el informe de la Fase 0.
 
-1. Comando `prototype` que encadena: decisión de Claude → timeline → corte → caras → camino → subtítulos → composición → audio. Los pasos ya existen como comandos sueltos (`cut`, `detect-faces`, `camera-path`, `captions`, `compose --captions`, `verify-clip --captions`); `prototype` los llama en orden. Las palabras `caption_keyword` de Claude (T2.6) se pasan a `captions --highlight keywords --keyword-word` si el spec usa ese modo (Guidepost usa `word`, `03` §5.4).
+1. Comando `prototype` que encadena: decisión de Claude → timeline → corte → caras → camino → subtítulos → composición (que desde la T2.5 normaliza el audio, `03` §5.6). Los pasos ya existen como comandos sueltos (`cut`, `detect-faces`, `camera-path`, `captions`, `compose --captions`, `verify-clip --captions`); `prototype` los llama en orden. Las palabras `caption_keyword` de Claude (T2.6) se pasan a `captions --highlight keywords --keyword-word` si el spec usa ese modo (Guidepost usa `word`, `03` §5.4).
 2. Agregar el logo y el texto del hook si el spec lo pide.
 3. Medir cuánto tarda cada parte y fijar el CRF y el preset definitivos del clip (hoy 18 y `veryfast`, sin medir: `03` §5.6). ✔ Menos de 3 min por clip (experimento 7).
 4. Generar 3 clips y verlos en el celular, junto a la muestra aprobada.
@@ -601,6 +605,7 @@ Se planifican **cuando terminen la Fase 0 y la Fase 1**, con el mismo formato de
 - El formato AEO de blog y newsletter (`05-prompts.md` §1).
 - Los gráficos animados quedan fuera de alcance (`03-edicion-de-clips.md` §11).
 - El encuadre de grabación: en un primer plano la cara llena el clip vertical y los subtítulos, que van debajo de la cara, caen en la zona de botones de TikTok y Reels (T2.4, `03` §11). Ver si los videos reales de Kyle vienen más abiertos o si conviene pedirlo en la guía de grabación.
+- El audio del clip (T2.5, `03` §2.3 y §5.6): confirmar el pico real de −1 dBTP (estándar nuestro; la agencia solo pide −14 LUFS) y que los clips de Guidepost van sin música (su Edit Spec solo prohíbe los efectos de sonido).
 
 ## Cobertura de la Fase 1
 

@@ -1,10 +1,13 @@
 """Run FFmpeg to extract the audio of a video, cut the clip mezzanine and compose the clip.
 
-Only running FFmpeg lives here: the arguments of the clip cut and of the compose, and
-the crop commands, are built by the pure clip domain (`ffmpeg_args.py` and `sendcmd.py`,
-docs/06 §5.2). The compose can also burn an ASS captions file; `libass.py` checks its
-font and stages it. Cut times are milliseconds of the source video; crop windows are
-pixels and frames of the mezzanine. The `ffmpeg` program must be on the PATH.
+Only running FFmpeg lives here: the arguments of the clip cut and of the compose, the
+crop commands and the audio filter are built by the pure clip domain (`ffmpeg_args.py`,
+`sendcmd.py` and `loudness.py`, docs/06 §5.2). The compose can also burn an ASS captions
+file; `libass.py` checks its font and stages it. Before the compose, `measure_loudness`
+measures the mezzanine's audio, the first of the two loudness passes (docs/03 §5.6).
+Cut times are milliseconds of the source video; crop windows are pixels and frames of
+the mezzanine; loudness is in LUFS and true peaks in dBTP. The `ffmpeg` program must be
+on the PATH.
 """
 
 import functools
@@ -20,6 +23,12 @@ from content_engine.piece_types.clip.domain.ffmpeg_args import (
     build_compose_args,
     build_extract_args,
     ffmpeg_supports_variable_crop,
+)
+from content_engine.piece_types.clip.domain.loudness import (
+    AudioGain,
+    Loudness,
+    normalization_gain_db,
+    parse_loudnorm_json,
 )
 from content_engine.piece_types.clip.domain.sendcmd import crop_commands
 from content_engine.piece_types.clip.domain.timeline import Timeline
@@ -139,13 +148,62 @@ def _ffmpeg_version() -> str:
     return result.stdout.decode(errors="replace")
 
 
+def measure_loudness(media_path: Path) -> Loudness:
+    """Measure the loudness of a file's audio with a `loudnorm` first pass.
+
+    Runs FFmpeg's `loudnorm` filter in measuring mode (`print_format=json`) over the
+    audio only (`-vn`) and throws the output away (`-f null`); the filter prints its
+    measurements as JSON at the end of FFmpeg's error output, which
+    `parse_loudnorm_json` reads. `compose_clip` runs it on the mezzanine, the same audio
+    the clip carries (docs/03 §5.6). A silent file does not fail here: it reads as -inf
+    LUFS, and `normalization_gain_db` refuses it. FFmpeg's output is captured, not
+    printed, and FFmpeg is stopped after 300 s, a safety cap picked by the developer
+    without measuring, as for `probe_video`: the pass takes 1.0 s on the test stretch.
+
+    Args:
+        media_path: Video or audio file to measure, such as the mezzanine.
+
+    Returns:
+        The integrated loudness, true peak and loudness range of its audio.
+
+    Raises:
+        RuntimeError: If FFmpeg exits with an error. The message carries FFmpeg's error
+            output.
+        ValueError: If FFmpeg's output has no readable `loudnorm` JSON
+            (`parse_loudnorm_json`).
+        subprocess.TimeoutExpired: If FFmpeg runs for more than 300 s.
+
+    Example:
+        The test stretch's mezzanine (words 29 to 108, 33.5 s) gives -28.44 LUFS,
+        -10.16 dBTP and a range of 5.4 LU, in 1.0 s (docs/03 §5.6).
+    """
+    args = [
+        "ffmpeg",
+        "-hide_banner",
+        "-nostats",
+        "-i",
+        str(media_path),
+        "-vn",
+        "-af",
+        "loudnorm=print_format=json",
+        "-f",
+        "null",
+        "-",
+    ]
+    try:
+        result = subprocess.run(args, check=True, capture_output=True, timeout=300)
+    except subprocess.CalledProcessError as error:
+        raise RuntimeError(f"FFmpeg failed: {error.stderr.decode()}") from error
+    return parse_loudnorm_json(result.stderr.decode(errors="replace"))
+
+
 def compose_clip(
     mezzanine_path: Path,
     keyframes: list[CropKeyframe],
     output_path: Path,
     captions_path: Path | None = None,
     fonts_dir: Path | None = None,
-) -> None:
+) -> AudioGain:
     """Crop the mezzanine along the camera path and scale it to the 1080x1920 vertical clip.
 
     Before the compose it checks the FFmpeg on the PATH with
@@ -154,24 +212,28 @@ def compose_clip(
     a clear error instead of hanging until its time limit. `ffmpeg -version` runs only
     once per process.
 
-    Then it writes the `crop_commands` script to `crop.cmd` in a temporary folder and
-    runs FFmpeg with `build_compose_args` from that folder, so the filter receives the
-    bare file name: a Windows path such as `C:/...` inside a filter argument breaks on
-    the `:`.
-    With `captions_path`, it first draws the captions small with libass
+    With `captions_path`, it then draws the captions small with libass
     (`check_caption_fonts`) and stops if libass would use a font other than the
     style's, in its weight: libass falls back to a system font without failing
-    (docs/03 §5.4). Then it copies the ASS file and the fonts into the same temporary
+    (docs/03 §5.4).
+
+    Then it measures the mezzanine's audio (`measure_loudness`, the first pass) and
+    turns it into a fixed gain (`normalization_gain_db`), stopping if that audio is
+    silent. The compose applies the gain with a peak limiter at -2 dBTP and encodes the
+    audio once, as AAC at 256 kbps (`audio_filter`, the second pass, docs/03 §5.6).
+
+    Last, it writes the `crop_commands` script to `crop.cmd` in a temporary folder and
+    runs FFmpeg with `build_compose_args` from that folder, so the filter receives the
+    bare file name: a Windows path such as `C:/...` inside a filter argument breaks on
+    the `:`. With captions, it first copies the ASS file and the fonts into the same
     folder (`stage_captions`), and the compose burns them after the scale, at 1080x1920
-    (`compose_filter`).
-    The clip is H.264 High in yuv420p at 30 fps with `+faststart`, and the mezzanine's
-    audio is copied as it is (docs/03 §5.6). There is no frame rate argument: the
-    command times of `crop_commands` follow the 30 fps of the mezzanine (docs/03 §5.2)
-    and the clip's own rate is 30 fps by design (docs/03 §5.6), so both use their
-    default of 30. The temporary folder is deleted at the end. An existing file at
-    `output_path` is overwritten. FFmpeg's output is captured, not printed, and FFmpeg
-    is stopped after 900 s, the same 15 min the step catalog gives `clip.compose`
-    (docs/04 §4.1).
+    (`compose_filter`). The clip is H.264 High in yuv420p at 30 fps with `+faststart`
+    (docs/03 §5.6). There is no frame rate argument: the command times of
+    `crop_commands` follow the 30 fps of the mezzanine (docs/03 §5.2) and the clip's own
+    rate is 30 fps by design (docs/03 §5.6), so both use their default of 30. The
+    temporary folder is deleted at the end. An existing file at `output_path` is
+    overwritten. FFmpeg's output is captured, not printed, and FFmpeg is stopped after
+    900 s, the same 15 min the step catalog gives `clip.compose` (docs/04 §4.1).
 
     Args:
         mezzanine_path: Mezzanine from `extract_clip`.
@@ -184,24 +246,36 @@ def compose_clip(
         fonts_dir: Folder with the font files of the captions, such as
             `assets/fonts`. Needed with `captions_path`, unused without it.
 
+    Returns:
+        The loudness of the mezzanine's audio, measured by the first pass before the
+        compose, and the gain applied to it. It is not the clip's loudness, which
+        `probe_loudness` measures. The `compose` command prints both.
+
     Raises:
         ValueError: If `keyframes` is empty, or if `captions_path` comes without
-            `fonts_dir`, before FFmpeg runs. Also if the captions file has no
-            `Style: Caption,...` line (`read_ass_style`).
+            `fonts_dir`, before FFmpeg runs. Also, before the compose runs, if the
+            captions file has no `Style: Caption,...` line (`read_ass_style`), if the
+            loudness pass gives no readable `loudnorm` JSON, or if the mezzanine's
+            audio is silent, at or below -70 LUFS (`normalization_gain_db`).
         RuntimeError: If the FFmpeg on the PATH is older than 9, before the compose
             runs; the message carries the first line of `ffmpeg -version`. With
             captions, also before the compose if `fonts_dir` has no font file or
             libass would pick another font (`check_caption_fonts`). Also if
-            `ffmpeg -version` or the compose exits with an error; the message then
-            carries FFmpeg's error output.
+            `ffmpeg -version`, the loudness pass or the compose exits with an error;
+            the message then carries FFmpeg's error output.
         subprocess.TimeoutExpired: If FFmpeg runs for more than 900 s, the font check
-            for more than 300 s, or `ffmpeg -version` takes more than 30 s (a safety
-            cap, not measured).
+            or the loudness pass for more than 300 s, or `ffmpeg -version` takes more
+            than 30 s. The caps of the loudness pass and of `ffmpeg -version` are for
+            safety, not measured.
 
     Example:
         On the test stretch (words 29 to 108) the 1004 keyframes give a 579-line
-        `crop.cmd`, and the clip comes out 1080x1920 at 30 fps with 1004 frames, in
-        about 7.5 s, or 12.4 s with captions, font check included (docs/03 §5.6).
+        `crop.cmd`, and the clip comes out 1080x1920 at 30 fps with 1004 frames. The
+        mezzanine's audio measures -28.44 LUFS and -10.16 dBTP, so the gain is
+        -14 - (-28.44) = +14.44 dB, and the clip's audio lands at -14.5 LUFS and
+        -1.9 dBTP. With captions, font check and loudness pass included, the compose
+        takes 13.7 s; before T2.5, which copied the audio, it took 12.4 s with captions
+        and 7.5 s without (docs/03 §5.6 and §9).
         With Ubuntu 24.04's FFmpeg 6.1.1 it stops at once with
         `RuntimeError: compose needs FFmpeg 9 or later, found: ffmpeg version
         6.1.1-3ubuntu5 Copyright (c) 2000-2023 the FFmpeg developers. Older versions
@@ -219,6 +293,8 @@ def compose_clip(
         )
     if captions_path is not None and fonts_dir is not None:
         check_caption_fonts(captions_path, fonts_dir, frames=len(keyframes))
+    measured = measure_loudness(mezzanine_path)
+    gain_db = normalization_gain_db(measured)
     with tempfile.TemporaryDirectory() as work_dir:
         commands_file = Path(work_dir) / "crop.cmd"
         commands_file.write_text(crop_commands(keyframes), encoding="utf8")
@@ -231,6 +307,7 @@ def compose_clip(
                 first=keyframes[0],
                 commands_file=commands_file.name,
                 output=str(output_path.resolve()),
+                gain_db=gain_db,
                 captions_file=CAPTIONS_FILE if captions_path is not None else None,
             ),
         ]
@@ -238,3 +315,4 @@ def compose_clip(
             subprocess.run(args, check=True, capture_output=True, timeout=900, cwd=work_dir)
         except subprocess.CalledProcessError as error:
             raise RuntimeError(f"FFmpeg failed: {error.stderr.decode()}") from error
+    return AudioGain(measured=measured, gain_db=gain_db)

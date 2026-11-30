@@ -35,8 +35,11 @@ frames on the wrong window (approved by Alex on 26 nov 2026).
 MAX_AV_OFFSET_FRAMES = 1
 """Largest difference between the video and audio durations, in frames.
 
-1 frame is 1000 / 30 = 33.3 ms at 30 fps. Approved by Alex on 26 nov 2026; measured on
-the test stretch: 9.3 ms (1004 frames = 33466.7 ms of video against 33476 ms of audio).
+1 frame is 1000 / 30 = 33.3 ms at 30 fps. Approved by Alex on 26 nov 2026. Measured on
+the test stretch: 9.8 ms, 1004 frames = 33466.7 ms of video against 33476.5 ms of audio.
+Before T2.5 it was 9.3 ms: the clip copied the mezzanine's audio, which declares
+33476.0 ms, 24 samples fewer than the 1606872 it has; since T2.5 the clip encodes its
+audio again and declares all 1606872 (docs/03 §5.7).
 """
 
 
@@ -110,7 +113,7 @@ class Check(BaseModel):
 
     Attributes:
         name: What is checked, such as `"audio sync"`.
-        value: What was measured, as text for the report, such as `"9.3 ms"`.
+        value: What was measured, as text for the report, such as `"9.8 ms"`.
         limit: What it must be, as text for the report, such as `"<= 33.3 ms"`.
         ok: Whether the value is within the limit.
         blocking: Whether a value outside the limit fails `verify-clip`. When False,
@@ -240,13 +243,14 @@ def verify_clip(
 
     Example:
         Test stretch (words 29 to 108, 9 cuts): ffprobe reads 1080x1920 at 30 fps,
-        1004 frames, 33466.7 ms of video and 33476 ms of audio, so the audio is off by
-        9.3 ms; the worst frame matches at 43.9 dB, the worst face cut is 5.4 % and
-        the largest move 17.0 px. All ten checks pass.
+        1004 frames, 33466.7 ms of video and 33476.5 ms of audio, so the audio is off by
+        9.8 ms (9.3 ms before T2.5, when the clip copied the mezzanine's audio); the
+        worst frame matches at 43.9 dB, the worst face cut is 5.4 % and the largest
+        move 17.0 px. All ten checks pass.
 
         >>> info = VideoInfo(
         ...     width=1080, height=1920, fps=30.0, frames=1004,
-        ...     video_duration_ms=33466.667, audio_duration_ms=33476.0,
+        ...     video_duration_ms=33466.667, audio_duration_ms=33476.5,
         ... )
         >>> matches = [FrameMatch(frame=i, own_db=43.9, neighbour_db=None) for i in range(1004)]
         >>> path = PathReport(
@@ -256,7 +260,7 @@ def verify_clip(
         >>> cuts = [96, 167, 201, 380, 460, 532, 721, 803, 904]
         >>> checks = verify_clip(info, matches, path, cut_frames=cuts)
         >>> checks[3]
-        Check(name='audio sync', value='9.3 ms', limit='<= 33.3 ms', ok=True, blocking=True)
+        Check(name='audio sync', value='9.8 ms', limit='<= 33.3 ms', ok=True, blocking=True)
         >>> sum(check.ok for check in checks)
         10
     """
