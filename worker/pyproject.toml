@@ -94,6 +94,9 @@ unmatched_ignore_imports_alerting = "none"
 
 [tool.pytest.ini_options]
 testpaths = ["tests", "src"]
+# Lets tests import shared test data (`tests.unit.clip_decision_data`) with plain
+# `pytest`, as CI runs it, and not only with `python -m pytest`.
+pythonpath = ["."]
 addopts = "--doctest-modules"
 # A test stuck for 2 min prints every thread's stack, so a hang shows where it is.
 faulthandler_timeout = 120
