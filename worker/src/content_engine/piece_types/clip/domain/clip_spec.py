@@ -27,8 +27,9 @@ class ClipDecideSpec(BaseModel):
         moment_margin_ms: How far outside the chosen moment a segment may reach, 15 s
             (docs/03 §4.2).
         caption_fix_max_edits: Largest spelling change allowed for a word outside the
-            glossary, in letters added, removed or changed. Chosen by the developer
-            (T2.6), not by the agency.
+            glossary, in letters added, removed or changed: 2. Chosen by the developer
+            in T2.6 without testing alternatives (docs/03 §4.2). A glossary term may
+            change up to half the letters of the heard word (decided by Alex, T2.6).
         approved_ctas: Calls to action Claude may copy into `end_cta_text`.
         glossary: Terms that must be spelled exactly so (`voice.glossary`).
         rules: Rule texts by area (`hook`, `pacing`, `tone`...), base rules first.

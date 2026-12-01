@@ -16,6 +16,7 @@ from content_engine.piece_types.clip.domain.timeline import (
 from content_engine.shared.transcript import Word
 
 _SENTENCE_ENDS = (".", "?", "!")
+"""Characters that close a sentence: a word ending in one ends its line for Claude."""
 
 
 class MomentView(BaseModel):

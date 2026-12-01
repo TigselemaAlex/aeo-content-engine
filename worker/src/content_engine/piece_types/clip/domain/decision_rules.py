@@ -165,7 +165,18 @@ def _bare(text: str) -> str:
 
 
 def edit_distance(a: str, b: str) -> int:
-    """Letters to add, remove or change to turn `a` into `b` (Levenshtein distance).
+    """Return the letters to add, remove or change to turn `a` into `b` (Levenshtein distance).
+
+    Used to tell a spelling fix from a change of word: `check_decision` allows a caption
+    fix only if this distance is at most `caption_fix_max_edits` (2), or half the word's
+    letters for a glossary term (docs/03 §4.2).
+
+    Args:
+        a: The text as heard, usually already stripped by `_bare`.
+        b: The text it would become.
+
+    Returns:
+        The number of single-letter edits, 0 if the texts are equal.
 
     Example:
         "AIO" -> "AEO" changes one letter.

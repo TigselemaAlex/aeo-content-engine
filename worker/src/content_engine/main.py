@@ -207,11 +207,12 @@ def decide_clip_command(
 ) -> None:
     """Ask Claude for the edit decisions of one moment and save them as JSON.
 
-    Sends the moment's words and the clip rules with the clip_decide prompt, checks
-    the answer (schema, 30-60 s, hook within 3 s, no invented figures) and, if a rule
-    breaks, asks once more with the errors. Saves the decision with the prompt
-    version, the attempts and the tokens, and prints a summary. Exits with code 1 if
-    the answer still breaks a rule or Claude cannot be reached.
+    Sends the moment's words and the clip rules with the clip_decide
+    prompt, checks the answer (schema, 30-60 s, hook within 3 s, no
+    invented figures) and, if a rule breaks, asks once more with the
+    errors. Saves the decision with the prompt version, the attempts and
+    the tokens, and prints a summary. Exits with code 1 if the answer
+    still breaks a rule or Claude cannot be reached.
     """
     settings = load_settings()
     transcript = Transcript.model_validate_json(transcript_path.read_text(encoding="utf8"))
