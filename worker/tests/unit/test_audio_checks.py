@@ -1,3 +1,5 @@
+import math
+
 import pytest
 
 from content_engine.piece_types.clip.domain.audio_checks import (
@@ -197,6 +199,19 @@ def test_shift_without_audible_audio_fails_with_its_reason() -> None:
 
     assert not check.ok
     assert check.value == "no audible audio to align"
+
+
+def test_silent_clip_fails_loudness_and_true_peak_with_its_reason() -> None:
+    # ebur128 reads digital silence as -70.0 LUFS and a -inf true peak: -inf is under
+    # -1 dBTP, but there is nothing to measure, so the peak must not pass.
+    silent = Loudness(integrated_lufs=-70.0, true_peak_dbtp=-math.inf, range_lu=0.0)
+
+    checks = check_audio(silent, comparison(CLIP_DB))
+
+    assert [(check.name, check.value, check.ok) for check in checks[:2]] == [
+        ("loudness", "silent audio", False),
+        ("true peak", "silent audio", False),
+    ]
 
 
 def test_clip_without_an_audio_track_fails_the_four_checks() -> None:

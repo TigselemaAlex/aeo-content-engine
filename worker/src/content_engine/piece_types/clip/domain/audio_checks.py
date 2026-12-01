@@ -15,6 +15,7 @@ from pydantic import BaseModel, ConfigDict
 from content_engine.piece_types.clip.domain.loudness import (
     LOUDNESS_TOLERANCE_LU,
     MAX_TRUE_PEAK_DBTP,
+    SILENCE_LUFS,
     TARGET_LUFS,
     Loudness,
 )
@@ -49,8 +50,10 @@ MAX_ADDED_DB = 1.0
 
 One of four values the developer picked without testing which one catches a problem
 best (docs/03 §5.7). The limiter only lowers the level, so clean audio stays close to
-0: +0.03 dB on the test stretch's clip and +0.05 dB in the audio-only test. A music bed
-at -30 dBFS gives +8.9 dB.
+0: +0.03 dB on the test stretch's clip and +0.05 dB in the audio-only test. A 220 Hz
+tone added from start to end, like a music bed, gives +8.9 dB at a mean (RMS) level of
+-30 dBFS on the test stretch's audio-only file, and +6.43 dB at a peak of -30 dBFS on
+the clip.
 """
 
 MAX_AUDIO_SHIFT_MS = 1.0
@@ -118,8 +121,9 @@ class AddedSound(BaseModel):
             k x window_ms / 1000 s of the clip. 0 when `gain_db` is None. Test stretch:
             217, at 21.7 s.
         deepest_cut_db: Smallest excess of any window, in dB, 0 or less: on a clean
-            clip, the deepest cut of the limiter. 0 when `gain_db` is None. Test
-            stretch: -4.1 dB.
+            clip, the deepest cut of the limiter in the mean (RMS) level of a window.
+            0 when `gain_db` is None. Test stretch: -4.1 dB over 100 ms, while the peak
+            of a 10 ms window goes down 6.3 dB at most (docs/03 §5.6).
     """
 
     gain_db: float | None
@@ -234,10 +238,15 @@ def check_audio(loudness: Loudness | None, comparison: AudioComparison | None) -
 
     All four are blocking: a failed one makes `verify-clip` exit with code 1. A check
     with nothing to measure fails with the reason, never passes (docs/03 §5.7):
-    `audio shift` with "no audible audio to align" when one track is empty or digital
-    silence, `no added sound` with "no audible audio to compare" when no window has
-    sound in both tracks, and all four with "no audio" for a clip without an audio
-    track.
+
+    - all four with "no audio" for a clip without an audio track;
+    - `loudness` and `true peak` with "silent audio" when the integrated loudness is
+      at or below `SILENCE_LUFS` (-70 LUFS), as with digital silence: `ebur128` then
+      reads -70.0 LUFS and a -inf peak, which would otherwise pass the -1 dBTP limit;
+    - `audio shift` with "no audible audio to align" when one track is empty or
+      digital silence;
+    - `no added sound` with "no audible audio to compare" when no window has sound in
+      both tracks.
 
     Args:
         loudness: The clip's loudness, from `probe_loudness` (the `ebur128` meter).
@@ -276,16 +285,24 @@ def check_audio(loudness: Loudness | None, comparison: AudioComparison | None) -
         >>> no_audio = check_audio(None, None)
         >>> [check.value for check in no_audio], any(check.ok for check in no_audio)
         (['no audio', 'no audio', 'no audio', 'no audio'], False)
+
+        A clip in digital silence fails loudness and true peak, though its -inf peak
+        is below -1 dBTP:
+
+        >>> silent = Loudness(integrated_lufs=-70.0, true_peak_dbtp=float("-inf"), range_lu=0.0)
+        >>> [(check.value, check.ok) for check in check_audio(silent, comparison)[:2]]
+        [('silent audio', False), ('silent audio', False)]
     """
     low, high = TARGET_LUFS - LOUDNESS_TOLERANCE_LU, TARGET_LUFS + LOUDNESS_TOLERANCE_LU
     loudness_limit = f"{low:g} to {high:g} LUFS"
     peak_limit = f"<= {MAX_TRUE_PEAK_DBTP:g} dBTP"
     shift_limit = f"<= {MAX_AUDIO_SHIFT_MS:g} ms"
     added_limit = f"<= +{MAX_ADDED_DB:g} dB per {AUDIO_WINDOW_MS} ms window"
-    if loudness is None:
+    if loudness is None or not loudness.integrated_lufs > SILENCE_LUFS:
+        reason = "no audio" if loudness is None else "silent audio"
         level_checks = [
-            Check(name="loudness", value="no audio", limit=loudness_limit, ok=False),
-            Check(name="true peak", value="no audio", limit=peak_limit, ok=False),
+            Check(name="loudness", value=reason, limit=loudness_limit, ok=False),
+            Check(name="true peak", value=reason, limit=peak_limit, ok=False),
         ]
     else:
         level_checks = [

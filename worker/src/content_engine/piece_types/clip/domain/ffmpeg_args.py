@@ -356,12 +356,13 @@ mezzanine uses `veryfast` too (docs/03 §5.2).
 COMPOSE_AUDIO_BITRATE = "256k"
 """AAC bitrate of the clip's audio (`-b:a`): 256 kbps.
 
-The AAC encode raises the true peak the limiter left: by 0.2 to 0.4 dB at 256 kbps and
-by 0.4 to 1.5 dB at 192 kbps, the mezzanine's bitrate (7 limiter ceilings from -1 to
--3 dBTP tried at each bitrate on the test stretch). With 256 kbps and the -2 dBTP
-ceiling (`LIMITER_CEILING_DBTP`) the clip stays under -1 dBTP: -1.9 on the test stretch.
-It costs (256 - 192) kbit/s x 60 s / 8 = 480 KB more per minute than 192 kbps. Chosen
-by Alex on 30 nov 2026 (docs/03 §5.6).
+The AAC encode raises the true peak the limiter left: by 0.1 to 0.4 dB at 256 kbps and
+by 0.3 to 1.5 dB at 192 kbps, the mezzanine's bitrate (two runs on the test stretch with
+limiter ceilings from -1 to -3 dBTP: 7 on an audio-only file, 5 on the clip). With the
+-2 dBTP ceiling (`LIMITER_CEILING_DBTP`) the clip's peak goes from -2.00 to -1.91 dBTP
+at 256 kbps, under the -1 limit, and would reach -0.64 at 192 kbps. It costs
+(256 - 192) kbit/s x 60 s / 8 = 480 KB more per minute than 192 kbps. Chosen by Alex on
+30 nov 2026 (docs/03 §5.6).
 """
 
 SCALE_FLAGS = "bicubic"
@@ -497,8 +498,9 @@ def build_compose_args(
     mezzanine's, the only input, so nothing else can be mixed in (docs/03 §5.6). It goes
     through `audio_filter` (fixed gain and peak limiter at -2 dBTP), in the same
     `-filter_complex` as the video after a `;`, and is encoded once, as AAC at
-    `COMPOSE_AUDIO_BITRATE` (256 kbps) and `AUDIO_RATE` (48 kHz). `-y` overwrites
-    `output` if it exists.
+    `COMPOSE_AUDIO_BITRATE` (256 kbps) and `AUDIO_RATE` (48 kHz). The channels are the
+    mezzanine's: nothing forces stereo, so a mono mezzanine gives a mono clip (docs/03
+    §5.6); the test stretch's is stereo. `-y` overwrites `output` if it exists.
 
     Args:
         mezzanine: Path of the mezzanine, from `extract_clip`.

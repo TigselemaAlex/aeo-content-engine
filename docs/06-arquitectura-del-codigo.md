@@ -345,7 +345,7 @@ Un docstring se escribe para que se entienda la función **sin abrir su código*
 
 1. **Regla del producto:** cita el documento y la sección. Ejemplo: `zoom.max_scale of the Edit Spec (docs/03 §5.3)`.
 2. **Cambio de unidades:** la cuenta con sus unidades. Ejemplo: `ms x 30 / 1000 -> frame (the mezzanine runs at 30 fps)`.
-3. **Valor elegido probando:** con qué se probó y qué pasó. Ejemplo: `tuned on the test recording: without it the window changed direction 73 times in 33.5 s, with 5 % only 24 (docs/00)`.
+3. **Valor elegido probando:** con qué se probó y qué pasó, diciendo sobre qué archivo y con qué medida (por ejemplo, el pico o el nivel medio de cada ventana): sin eso el número no se puede reproducir (30 nov 2026, T2.5: el "+8,9 dB" de una música de fondo y el "6,3 dB" del limitador no decían cómo se midieron). Ejemplo: `tuned on the test recording: without it the window changed direction 73 times in 33.5 s, with 5 % only 24 (docs/00)`.
 
 Si el agente no encuentra el origen en `docs/`, en el código o en las pruebas, lo pregunta. No lo inventa.
 

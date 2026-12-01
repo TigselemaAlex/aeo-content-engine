@@ -40,9 +40,11 @@ LIMITER_CEILING_DBTP = -2.0
 """Ceiling of the peak limiter, in dBTP: 1 dB below `MAX_TRUE_PEAK_DBTP`.
 
 The 1 dB margin is for the AAC encode, which comes after the limiter and raises the
-peak when it compresses: by 0.2 to 0.4 dB at 256 kbps and by 0.4 to 1.5 dB at 192 kbps,
-measured on the test stretch with 7 ceilings from -1 to -3 dBTP at each bitrate. Chosen
-by Alex on 30 nov 2026; the test stretch's clip peaks at -1.9 dBTP (docs/03 §5.6).
+peak when it compresses: by 0.1 to 0.4 dB at 256 kbps and by 0.3 to 1.5 dB at 192 kbps,
+measured in two runs on the test stretch with ceilings from -1 to -3 dBTP (7 ceilings
+on an audio-only file, 5 on the clip). On the clip, with this ceiling, the peak goes
+from -2.00 to -1.91 dBTP at 256 kbps and would reach -0.64 at 192 kbps. Chosen by Alex
+on 30 nov 2026 (docs/03 §5.6).
 """
 
 LIMITER_RATE = 192_000
@@ -50,7 +52,8 @@ LIMITER_RATE = 192_000
 
 At 48 kHz the limiter sees only the samples, and the true peak can fall between them:
 limiting at 48 kHz, the test stretch's clip peaked at +0.4, +0.1 and -0.8 dBTP with
-ceilings of -1, -1.5 and -2 dBTP (docs/03 §5.6).
+ceilings of -1, -1.5 and -2 dBTP (-0.5 in another run with -2): always over the -1 dBTP
+limit (docs/03 §5.6).
 """
 
 AUDIO_RATE = 48_000
@@ -269,9 +272,11 @@ def audio_filter(gain_db: float, ceiling_dbtp: float = LIMITER_CEILING_DBTP) -> 
        on the test stretch, the limiter left a 240-sample gap at 0.7 s and the file
        declared 33481 ms of audio instead of 33476.5, with the same samples.
 
-    On the test stretch the limiter lowers the audio by more than 0.5 dB in 5.1 % of
-    the 10 ms windows, by more than 3 dB in 0.9 %, and by 6.3 dB at most: only
-    consonants and knocks. The clip lands at -14.5 LUFS and -1.9 dBTP.
+    On the test stretch, measured with the peak of each 10 ms window, the limiter
+    lowers the audio by more than 0.5 dB in 5.1 % of the windows, by more than 3 dB in
+    0.9 %, and by 6.3 dB at most: only consonants and knocks. With the mean (RMS) level
+    of each window instead, 5.1 %, 0.8 % and 5.7 dB. The clip lands at -14.5 LUFS and
+    -1.9 dBTP.
 
     Args:
         gain_db: Fixed gain, in dB, from `normalization_gain_db`. Negative lowers the
