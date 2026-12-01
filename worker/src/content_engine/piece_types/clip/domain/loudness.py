@@ -36,15 +36,17 @@ from the agency, which only asks for -14 LUFS: docs/03 §2.3 added it as a stand
 (decision "Audio del clip", docs/00). The test stretch's clip peaks at -1.9 dBTP.
 """
 
-LIMITER_CEILING_DBTP = -2.0
-"""Ceiling of the peak limiter, in dBTP: 1 dB below `MAX_TRUE_PEAK_DBTP`.
+LIMITER_CEILING_DBTP = -2.5
+"""Ceiling of the peak limiter, in dBTP: 1.5 dB below `MAX_TRUE_PEAK_DBTP`.
 
-The 1 dB margin is for the AAC encode, which comes after the limiter and raises the
-peak when it compresses: by 0.1 to 0.4 dB at 256 kbps and by 0.3 to 1.5 dB at 192 kbps,
-measured in two runs on the test stretch with ceilings from -1 to -3 dBTP (7 ceilings
-on an audio-only file, 5 on the clip). On the clip, with this ceiling, the peak goes
-from -2.00 to -1.91 dBTP at 256 kbps and would reach -0.64 at 192 kbps. Chosen by Alex
-on 30 nov 2026 (docs/03 §5.6).
+The margin is for the AAC encode, which comes after the limiter and raises the peak
+when it compresses. T2.5 chose -2 (Alex, 30 nov 2026) from the test stretch, where AAC
+at 256 kbps added 0.1 to 0.4 dB. In T2.7 (1 dec 2026), on 7 clips of the test
+recording, -2 let AAC add up to 1.3 dB and 2 clips peaked at -0.7 and -0.9 dBTP; with
+-2.5 all 7 passed (worst peak -1.6 dBTP, loudness -14.5 to -14.9 LUFS), and -3 left
+2 clips under -15 LUFS. The rise does not grow evenly with the ceiling (clip C: +0.1 dB
+at -2, +0.9 at -2.5), so the margin is measured, not guaranteed. Chosen by Alex
+(docs/03 §5.6).
 """
 
 LIMITER_RATE = 192_000
@@ -281,21 +283,21 @@ def audio_filter(gain_db: float, ceiling_dbtp: float = LIMITER_CEILING_DBTP) -> 
     Args:
         gain_db: Fixed gain, in dB, from `normalization_gain_db`. Negative lowers the
             audio.
-        ceiling_dbtp: Ceiling of the limiter, in dBTP. `LIMITER_CEILING_DBTP` (-2) by
+        ceiling_dbtp: Ceiling of the limiter, in dBTP. `LIMITER_CEILING_DBTP` (-2.5) by
             default.
 
     Returns:
         The audio part of the compose's `-filter_complex` graph, from `[0:a]` to `[a]`.
 
     Example:
-        The test stretch's gain is +14.44 dB and the ceiling -2 dBTP, so the limit is
-        10 ^ (-2 / 20) = 0.794328.
+        The test stretch's gain is +14.44 dB and the ceiling -2.5 dBTP, so the limit is
+        10 ^ (-2.5 / 20) = 0.749894.
 
         >>> for part in audio_filter(14.44).split(","):
         ...     print(part)
         [0:a]volume=14.44dB
         aresample=192000
-        alimiter=limit=0.794328:attack=5:release=50:level=false:latency=true
+        alimiter=limit=0.749894:attack=5:release=50:level=false:latency=true
         aresample=48000
         asetpts=N/SR/TB[a]
     """

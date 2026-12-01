@@ -3,8 +3,9 @@
 Only running FFmpeg lives here: the arguments of the clip cut and of the compose, the
 crop commands and the audio filter are built by the pure clip domain (`ffmpeg_args.py`,
 `sendcmd.py` and `loudness.py`, docs/06 §5.2). The compose can also burn an ASS captions
-file; `libass.py` checks its font and stages it. Before the compose, `measure_loudness`
-measures the mezzanine's audio, the first of the two loudness passes (docs/03 §5.6).
+file and an ASS hook file; `libass.py` checks their fonts and stages them. Before the
+compose, `measure_loudness` measures the mezzanine's audio, the first of the two
+loudness passes (docs/03 §5.6).
 Cut times are milliseconds of the source video; crop windows are pixels and frames of
 the mezzanine; loudness is in LUFS and true peaks in dBTP. The `ffmpeg` program must be
 on the PATH.
@@ -19,11 +20,13 @@ from content_engine.adapters.media.libass import check_caption_fonts, stage_capt
 from content_engine.piece_types.clip.domain.camera_path import CropKeyframe
 from content_engine.piece_types.clip.domain.ffmpeg_args import (
     CAPTIONS_FILE,
+    HOOK_FILE,
     MIN_FFMPEG_MAJOR,
     build_compose_args,
     build_extract_args,
     ffmpeg_supports_variable_crop,
 )
+from content_engine.piece_types.clip.domain.hook_ass import HOOK_STYLE_NAME
 from content_engine.piece_types.clip.domain.loudness import (
     AudioGain,
     Loudness,
@@ -203,6 +206,7 @@ def compose_clip(
     output_path: Path,
     captions_path: Path | None = None,
     fonts_dir: Path | None = None,
+    hook_path: Path | None = None,
 ) -> AudioGain:
     """Crop the mezzanine along the camera path and scale it to the 1080x1920 vertical clip.
 
@@ -244,7 +248,10 @@ def compose_clip(
         captions_path: ASS file from the `captions` command, burned after the scale.
             None makes a clip without captions.
         fonts_dir: Folder with the font files of the captions, such as
-            `assets/fonts`. Needed with `captions_path`, unused without it.
+            `assets/fonts`. Needed with `captions_path` or `hook_path`, unused without
+            them.
+        hook_path: ASS file of the hook (`hook_ass`), burned after the captions, with
+            the same font check. None makes a clip without the hook.
 
     Returns:
         The loudness of the mezzanine's audio, measured by the first pass before the
@@ -283,8 +290,8 @@ def compose_clip(
     """
     if not keyframes:
         raise ValueError("the camera path has no keyframes")
-    if captions_path is not None and fonts_dir is None:
-        raise ValueError("captions need a fonts folder")
+    if (captions_path is not None or hook_path is not None) and fonts_dir is None:
+        raise ValueError("captions and the hook need a fonts folder")
     version = _ffmpeg_version()
     if not ffmpeg_supports_variable_crop(version):
         raise RuntimeError(
@@ -293,6 +300,8 @@ def compose_clip(
         )
     if captions_path is not None and fonts_dir is not None:
         check_caption_fonts(captions_path, fonts_dir, frames=len(keyframes))
+    if hook_path is not None and fonts_dir is not None:
+        check_caption_fonts(hook_path, fonts_dir, frames=len(keyframes), style_name=HOOK_STYLE_NAME)
     measured = measure_loudness(mezzanine_path)
     gain_db = normalization_gain_db(measured)
     with tempfile.TemporaryDirectory() as work_dir:
@@ -300,6 +309,8 @@ def compose_clip(
         commands_file.write_text(crop_commands(keyframes), encoding="utf8")
         if captions_path is not None and fonts_dir is not None:
             stage_captions(captions_path, fonts_dir, Path(work_dir))
+        if hook_path is not None and fonts_dir is not None:
+            stage_captions(hook_path, fonts_dir, Path(work_dir), name=HOOK_FILE)
         args = [
             "ffmpeg",
             *build_compose_args(
@@ -309,6 +320,7 @@ def compose_clip(
                 output=str(output_path.resolve()),
                 gain_db=gain_db,
                 captions_file=CAPTIONS_FILE if captions_path is not None else None,
+                hook_file=HOOK_FILE if hook_path is not None else None,
             ),
         ]
         try:

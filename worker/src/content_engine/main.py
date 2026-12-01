@@ -6,6 +6,7 @@ pipeline on local files. Run them from `worker/` with
 """
 
 import json
+import time
 from pathlib import Path
 from typing import Annotated
 
@@ -23,6 +24,7 @@ from content_engine.adapters.media.face_preview import save_face_preview
 from content_engine.adapters.media.ffmpeg import compose_clip, extract_audio, extract_clip
 from content_engine.adapters.media.libass import probe_captions
 from content_engine.adapters.media.mediapipe_faces import detect_faces
+from content_engine.adapters.media.sound_levels import measure_sound
 from content_engine.adapters.transcription.assemblyai import transcribe
 from content_engine.config import Settings, get_settings
 from content_engine.piece_types.clip.domain.audio_checks import check_audio
@@ -32,8 +34,13 @@ from content_engine.piece_types.clip.domain.camera_path import (
     cut_at_frames,
     cut_frame_starts_ms,
 )
-from content_engine.piece_types.clip.domain.caption_checks import check_captions, highlight_plane
+from content_engine.piece_types.clip.domain.caption_checks import (
+    check_captions,
+    check_hook,
+    highlight_plane,
+)
 from content_engine.piece_types.clip.domain.captions_ass import (
+    Box,
     CaptionStyle,
     captions_ass,
     plan_captions,
@@ -41,21 +48,27 @@ from content_engine.piece_types.clip.domain.captions_ass import (
     words_in_clip,
 )
 from content_engine.piece_types.clip.domain.clip_spec import ClipDecideSpec
-from content_engine.piece_types.clip.domain.decision_rules import decision_timeline
+from content_engine.piece_types.clip.domain.decision_rules import (
+    decision_timeline,
+    decision_words,
+    emphasis_words,
+)
 from content_engine.piece_types.clip.domain.faces import FaceBox, pick_main_face
 from content_engine.piece_types.clip.domain.ffmpeg_args import OUTPUT_H, OUTPUT_W
+from content_engine.piece_types.clip.domain.hook_ass import HookStyle, hook_ass, hook_end_frame
 from content_engine.piece_types.clip.domain.loudness import TARGET_LUFS
 from content_engine.piece_types.clip.domain.path_checks import check_path
 from content_engine.piece_types.clip.domain.timeline import (
     Segment,
+    Timeline,
     build_timeline,
     words_to_clip_ms,
 )
-from content_engine.piece_types.clip.domain.verify import verify_clip
-from content_engine.piece_types.clip.steps.decide import decide_clip
+from content_engine.piece_types.clip.domain.verify import Check, VideoInfo, verify_clip
+from content_engine.piece_types.clip.steps.decide import DecideResult, decide_clip
 from content_engine.shared.errors import PermanentError, RetryableError
 from content_engine.shared.prompt import PromptTemplate
-from content_engine.shared.transcript import Transcript
+from content_engine.shared.transcript import Transcript, Word
 
 app = typer.Typer()
 """The Typer app with every command; `python -m content_engine` and `content-engine` run it."""
@@ -195,6 +208,40 @@ def cut_command(
     )
 
 
+def ask_claude(words: list[Word], moment: Segment, spec: ClipDecideSpec) -> DecideResult:
+    """Ask Claude for the edit decisions of one moment, or stop the command if it fails.
+
+    Loads the settings, the clip_decide prompt and the shared system prompt, and runs
+    `decide_clip` with the Anthropic adapter. Run it from `worker/`, where `PROMPTS_DIR`
+    is.
+
+    Args:
+        words: The transcript words, indexed by position.
+        moment: First and last word of the moment.
+        spec: The clip rules.
+
+    Returns:
+        The checked decision, with the prompt version, the attempts and the tokens.
+
+    Raises:
+        typer.Exit: With code 1 if a setting is missing, the answer still breaks a rule
+            after the repair, or Claude cannot be reached.
+    """
+    settings = load_settings()
+    template = PromptTemplate.parse((PROMPTS_DIR / "clip_decide.md.j2").read_text(encoding="utf8"))
+    system = (PROMPTS_DIR / "_shared" / "system.md").read_text(encoding="utf8")
+    llm = AnthropicJsonLlm(
+        api_key=settings.anthropic_api_key.get_secret_value(),
+        model_generate=settings.claude_model_generate,
+        model_validate=settings.claude_model_validate,
+    )
+    try:
+        return decide_clip(llm, template, system, words, moment, spec)
+    except (PermanentError, RetryableError) as error:
+        typer.echo(f"clip.decide failed: {error}", err=True)
+        raise typer.Exit(code=1) from None
+
+
 @app.command("decide-clip")
 def decide_clip_command(
     transcript_path: Annotated[Path, typer.Argument(help="Transcript JSON from transcribe")],
@@ -214,22 +261,9 @@ def decide_clip_command(
     the tokens, and prints a summary. Exits with code 1 if the answer
     still breaks a rule or Claude cannot be reached.
     """
-    settings = load_settings()
     transcript = Transcript.model_validate_json(transcript_path.read_text(encoding="utf8"))
     spec = ClipDecideSpec.model_validate_json(spec_path.read_text(encoding="utf8"))
-    template = PromptTemplate.parse((PROMPTS_DIR / "clip_decide.md.j2").read_text(encoding="utf8"))
-    system = (PROMPTS_DIR / "_shared" / "system.md").read_text(encoding="utf8")
-    llm = AnthropicJsonLlm(
-        api_key=settings.anthropic_api_key.get_secret_value(),
-        model_generate=settings.claude_model_generate,
-        model_validate=settings.claude_model_validate,
-    )
-    moment = Segment(from_word=from_word, to_word=to_word)
-    try:
-        result = decide_clip(llm, template, system, transcript.words, moment, spec)
-    except (PermanentError, RetryableError) as error:
-        typer.echo(f"clip.decide failed: {error}", err=True)
-        raise typer.Exit(code=1) from None
+    result = ask_claude(transcript.words, Segment(from_word=from_word, to_word=to_word), spec)
     output.write_text(result.model_dump_json(indent=2), encoding="utf8")
 
     decision = result.decision
@@ -460,30 +494,85 @@ def verify_clip_command(
     timeline = build_timeline(
         words=transcript.words, segment=Segment(from_word=from_word, to_word=to_word)
     )
-    cut_frames = cut_at_frames(timeline.video_cut_points_ms, timeline.duration_ms)
+    checks = run_checks(
+        clip=clip,
+        mezzanine=mezzanine,
+        path=path,
+        faces=faces,
+        words=transcript.words[from_word : to_word + 1],
+        timeline=timeline,
+        fonts_dir=fonts_dir,
+        captions=captions,
+    )
+    if print_checks(checks):
+        raise typer.Exit(code=1)
 
-    source = probe_video(mezzanine)
+
+def run_checks(
+    clip: Path,
+    mezzanine: Path,
+    path: CameraPath,
+    faces: list[FaceBox],
+    words: list[Word],
+    timeline: Timeline,
+    fonts_dir: Path,
+    captions: Path | None = None,
+    hook: Path | None = None,
+    hook_end: int = 0,
+    source: VideoInfo | None = None,
+) -> list[Check]:
+    """Run every check of `verify-clip` on a clip: picture, camera, audio, captions, hook.
+
+    The captions and the hook are each drawn alone with libass (`probe_captions`); the
+    boxes of both are left out when each frame is compared with its crop window.
+
+    Args:
+        clip: Vertical clip from `compose`.
+        mezzanine: Mezzanine the clip was made from.
+        path: The camera path the clip was made with.
+        faces: Boxes of the main face, in mezzanine pixels.
+        words: The clip's words in play order, for the caption checks.
+        timeline: The clip's cuts.
+        fonts_dir: Folder with the caption fonts.
+        captions: ASS file burned into the clip, or None.
+        hook: ASS file of the hook burned into the clip, or None.
+        hook_end: First frame without the hook, from `hook_end_frame`.
+        source: The mezzanine's `probe_video`, if already read; None reads it here
+            (it decodes the whole mezzanine, ~7 s on the 31.8 s test clip B).
+
+    Returns:
+        14 checks, 19 with captions and 4 more with the hook.
+    """
+    frame_count = len(path.keyframes)
+    cut_frames = cut_at_frames(timeline.video_cut_points_ms, timeline.duration_ms)
+    if source is None:
+        source = probe_video(mezzanine)
     ass_text = captions.read_text(encoding="utf8") if captions is not None else ""
     frames, fonts = (
         probe_captions(
             captions,
             fonts_dir,
-            frames=len(path.keyframes),
+            frames=frame_count,
             highlight=highlight_plane(read_ass_style(ass_text)),
         )
         if captions is not None
         else ([], [])
     )
+    hook_text = hook.read_text(encoding="utf8") if hook is not None else ""
+    hook_frames, hook_fonts = (
+        probe_captions(hook, fonts_dir, frames=frame_count) if hook is not None else ([], [])
+    )
+    covers: list[list[Box]] | None = None
+    if captions is not None or hook is not None:
+        covers = [[] for _ in range(frame_count)]
+        for frame in [*frames, *hook_frames]:
+            if frame.caption is not None and frame.frame < frame_count:
+                covers[frame.frame].append(frame.caption)
 
     info = probe_video(clip)
     checks = verify_clip(
         info=info,
-        matches=match_frames(
-            mezzanine,
-            clip,
-            path.keyframes,
-            covers=[frame.caption for frame in frames] if captions is not None else None,
-        ),
+        matches=match_frames(mezzanine, clip, path.keyframes, covers=covers),
         path=check_path(
             path.keyframes, faces, cut_frames, frame_w=source.width, frame_h=source.height
         ),
@@ -498,7 +587,7 @@ def verify_clip_command(
     if captions is not None:
         checks += check_captions(
             ass_text=ass_text,
-            words=transcript.words[from_word : to_word + 1],
+            words=words,
             timeline=timeline,
             frames=frames,
             fonts=fonts,
@@ -506,7 +595,28 @@ def verify_clip_command(
             faces=faces,
             cut_frames=cut_frames,
         )
+    if hook is not None:
+        checks += check_hook(
+            ass_text=hook_text,
+            frames=hook_frames,
+            fonts=hook_fonts,
+            keyframes=path.keyframes,
+            faces=faces,
+            cut_frames=cut_frames,
+            end_frame=hook_end,
+        )
+    return checks
 
+
+def print_checks(checks: list[Check]) -> int:
+    """Print one line per check and a summary; return how many blocking checks failed.
+
+    Args:
+        checks: The checks, from `run_checks`.
+
+    Returns:
+        The number of blocking checks that failed. A warning does not count.
+    """
     for check in checks:
         mark = "OK  " if check.ok else ("FAIL" if check.blocking else "WARN")
         print(f"{mark} {check.name:<24} {check.value}  (limit {check.limit})")
@@ -516,5 +626,161 @@ def verify_clip_command(
         f"{len(checks) - failed - warned} of {len(checks)} checks passed"
         f"{f', {warned} warning' + ('s' if warned > 1 else '') if warned else ''}"
     )
+    return failed
+
+
+@app.command("prototype")
+def prototype_command(
+    video: Annotated[Path, typer.Argument(help="Original video")],
+    transcript_path: Annotated[Path, typer.Argument(help="Transcript JSON from transcribe")],
+    decision_path: Annotated[
+        Path | None,
+        typer.Option("--decision", help="Saved decision JSON from decide-clip; skips Claude"),
+    ] = None,
+    from_word: Annotated[
+        int | None, typer.Option("--from", help="First word of the moment, for Claude")
+    ] = None,
+    to_word: Annotated[
+        int | None, typer.Option("--to", help="Last word of the moment, for Claude")
+    ] = None,
+    spec_path: Annotated[Path, typer.Option("--spec", help="Clip rules JSON")] = Path(
+        "evals/specs/guidepost-clip.json"
+    ),
+    out_dir: Annotated[Path, typer.Option("--out", help="Folder for every file made")] = Path(
+        "prototype"
+    ),
+    highlight: Annotated[
+        str, typer.Option(help="Words to highlight: word, keywords or none")
+    ] = "word",
+    fonts_dir: Annotated[Path, typer.Option(help="Folder with the caption fonts")] = FONTS_DIR,
+    model: Annotated[Path, typer.Option(help="Face detection model")] = Path(
+        "models/blaze_face_short_range.tflite"
+    ),
+) -> None:
+    """Make a finished clip from the video in one go, and time each part.
+
+    With --decision it uses a decision saved by decide-clip; without it, Claude decides
+    the moment given by --from and --to (it needs ANTHROPIC_API_KEY and costs a few
+    cents). Then it measures where the original's audio has sound and builds the
+    timeline from the decision (Claude's segments, extra cuts and kept pauses), with
+    each cut edge moved to the real start and end of the voice and about 600 ms kept
+    in long pauses after a sentence. It cuts the mezzanine, finds the face, builds the camera path
+    with Claude's zooms, writes the captions (with Claude's caption keywords when
+    --highlight is keywords) and the hook (the first 3 s, above the face), composes
+    the 1080x1920 clip at -14 LUFS and runs every check of verify-clip plus 4 on the
+    hook. Every file lands in --out: decision.json (only when Claude decided),
+    mezzanine.mp4, faces.json, camera-path.json, captions.ass, hook.ass, clip.mp4 and
+    timings.json. Run it from worker/. Prints the checks and the seconds of each part,
+    and exits with code 1 if a check fails.
+    """
+    try:
+        style = CaptionStyle.model_validate({"highlight_mode": highlight})
+    except ValidationError:
+        raise typer.BadParameter(
+            "must be word, keywords or none", param_hint="--highlight"
+        ) from None
+    if decision_path is None and (from_word is None or to_word is None):
+        raise typer.BadParameter("give --decision, or --from and --to for Claude to decide")
+    transcript = Transcript.model_validate_json(transcript_path.read_text(encoding="utf8"))
+    spec = ClipDecideSpec.model_validate_json(spec_path.read_text(encoding="utf8"))
+    out_dir.mkdir(parents=True, exist_ok=True)
+    seconds: dict[str, float] = {}
+    clock = time.perf_counter()
+
+    def lap(part: str) -> None:
+        nonlocal clock
+        now = time.perf_counter()
+        seconds[part] = round(now - clock, 1)
+        clock = now
+
+    if decision_path is not None:
+        result = DecideResult.model_validate_json(decision_path.read_text(encoding="utf8"))
+    elif from_word is not None and to_word is not None:
+        result = ask_claude(transcript.words, Segment(from_word=from_word, to_word=to_word), spec)
+        (out_dir / "decision.json").write_text(result.model_dump_json(indent=2), encoding="utf8")
+    else:
+        raise typer.BadParameter("give --decision, or --from and --to for Claude to decide")
+    decision = result.decision
+    lap("decide" if decision_path is None else "decide (saved)")
+
+    sound = measure_sound(video)
+    timeline = decision_timeline(decision, transcript.words, spec, sound=sound)
+    words = decision_words(decision, transcript.words, sound=sound)
+    lap("sound and timeline")
+
+    mezzanine = out_dir / "mezzanine.mp4"
+    extract_clip(video_path=video, timeline=timeline, output_path=mezzanine)
+    lap("cut")
+
+    faces = pick_main_face(boxes=detect_faces(video_path=mezzanine, model_path=model))
+    (out_dir / "faces.json").write_text(
+        json.dumps([box.model_dump() for box in faces], indent=2), encoding="utf8"
+    )
+    lap("faces")
+
+    source = probe_video(mezzanine)
+    lap("probe mezzanine")
+
+    path = camera_path(
+        faces=faces,
+        frame_w=source.width,
+        frame_h=source.height,
+        duration_ms=timeline.duration_ms,
+        zoom_at_ms=words_to_clip_ms(
+            word_indices=emphasis_words(decision, "zoom"), words=transcript.words, timeline=timeline
+        ),
+        cut_at_ms=timeline.video_cut_points_ms,
+    )
+    (out_dir / "camera-path.json").write_text(path.model_dump_json(indent=2), encoding="utf8")
+    lap("camera path")
+
+    cut_ms = cut_frame_starts_ms(cut_at_frames(timeline.video_cut_points_ms, timeline.duration_ms))
+    plan = plan_captions(words_in_clip(words, timeline), path.keyframes, faces, cut_ms, style)
+    keywords = frozenset(emphasis_words(decision, "caption_keyword"))
+    captions = out_dir / "captions.ass"
+    captions.write_text(captions_ass(plan, style, keywords), encoding="utf8")
+    hook_end = hook_end_frame(spec.hook_max_seconds, len(path.keyframes))
+    hook = out_dir / "hook.ass"
+    hook.write_text(
+        hook_ass(decision.hook.text, decision.hook.keywords, HookStyle(), hook_end),
+        encoding="utf8",
+    )
+    lap("captions and hook")
+
+    clip = out_dir / "clip.mp4"
+    compose_clip(
+        mezzanine_path=mezzanine,
+        keyframes=path.keyframes,
+        output_path=clip,
+        captions_path=captions,
+        fonts_dir=fonts_dir,
+        hook_path=hook,
+    )
+    lap("compose")
+
+    checks = run_checks(
+        clip=clip,
+        mezzanine=mezzanine,
+        path=path,
+        faces=faces,
+        words=words,
+        timeline=timeline,
+        fonts_dir=fonts_dir,
+        captions=captions,
+        hook=hook,
+        hook_end=hook_end,
+        source=source,
+    )
+    lap("verify")
+    (out_dir / "timings.json").write_text(json.dumps(seconds, indent=2), encoding="utf8")
+
+    failed = print_checks(checks)
+    print(
+        f"Clip saved to {clip}: {timeline.duration_ms / 1000:.1f} s, {len(timeline.cuts)} cuts, "
+        f"{len(plan.lines)} caption lines, hook {decision.hook.text!r}"
+    )
+    for part, spent in seconds.items():
+        print(f"  {part:<18} {spent:6.1f} s")
+    print(f"  {'total':<18} {sum(seconds.values()):6.1f} s")
     if failed:
         raise typer.Exit(code=1)

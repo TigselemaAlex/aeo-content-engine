@@ -865,6 +865,26 @@ def ass_header(style: CaptionStyle) -> str:
     """
     bold = -1 if style.bold else 0
     padding = style.box_padding_px
+    return ass_file_header(
+        f"Style: {STYLE_NAME},{style.font_name},{style.size_px},"
+        f"{ass_color(style.text_color)},{ass_color(style.highlight_color)},"
+        f"{ass_color(style.box_color)},{ass_color(style.box_color)},"
+        f"{bold},0,0,0,100,100,0,0,3,{padding},0,5,0,0,0,1"
+    )
+
+
+def ass_file_header(style_line: str) -> str:
+    """Return the sections of an ASS file before its `Dialogue` rows, around one style line.
+
+    Shared by the captions (`ass_header`) and the hook (`hook_ass`), so both files draw on
+    the same 1080x1920 canvas with the same color matrix.
+
+    Args:
+        style_line: The `Style:` row, in the field order of the `Format:` row.
+
+    Returns:
+        The header text, without a final newline.
+    """
     return "\n".join(
         [
             "[Script Info]",
@@ -879,10 +899,7 @@ def ass_header(style: CaptionStyle) -> str:
             "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, "
             "BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, "
             "BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding",
-            f"Style: {STYLE_NAME},{style.font_name},{style.size_px},"
-            f"{ass_color(style.text_color)},{ass_color(style.highlight_color)},"
-            f"{ass_color(style.box_color)},{ass_color(style.box_color)},"
-            f"{bold},0,0,0,100,100,0,0,3,{padding},0,5,0,0,0,1",
+            style_line,
             "",
             "[Events]",
             "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text",
@@ -890,7 +907,7 @@ def ass_header(style: CaptionStyle) -> str:
     )
 
 
-def read_ass_style(ass_text: str) -> CaptionStyle:
+def read_ass_style(ass_text: str, style_name: str = STYLE_NAME) -> CaptionStyle:
     """Rebuild the caption style from the `Style:` line `ass_header` wrote.
 
     Font, size, bold, text, highlight and box colors and the box padding come from the
@@ -900,12 +917,14 @@ def read_ass_style(ass_text: str) -> CaptionStyle:
 
     Args:
         ass_text: The whole text of a captions file.
+        style_name: Name of the style to read. `STYLE_NAME` by default; the hook file
+            uses `HOOK_STYLE_NAME`.
 
     Returns:
         The style the file was written with.
 
     Raises:
-        ValueError: If the file has no `Style: Caption,...` line.
+        ValueError: If the file has no `Style: <style_name>,...` line.
 
     Example:
         >>> style = read_ass_style(ass_header(CaptionStyle(size_px=64)))
@@ -913,7 +932,7 @@ def read_ass_style(ass_text: str) -> CaptionStyle:
         ('Figtree', 64, '#FF7B2A', True)
     """
     for row in ass_text.splitlines():
-        if row.startswith(f"Style: {STYLE_NAME},"):
+        if row.startswith(f"Style: {style_name},"):
             fields = row.removeprefix("Style: ").split(",")
             return CaptionStyle(
                 font_name=fields[1],
@@ -924,7 +943,7 @@ def read_ass_style(ass_text: str) -> CaptionStyle:
                 bold=fields[7] == "-1",
                 box_padding_px=int(fields[16]),
             )
-    raise ValueError(f"no 'Style: {STYLE_NAME},' line in the captions file")
+    raise ValueError(f"no 'Style: {style_name},' line in the subtitle file")
 
 
 def event_text(

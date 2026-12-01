@@ -31,6 +31,7 @@ from content_engine.piece_types.clip.domain.captions_ass import (
 )
 from content_engine.piece_types.clip.domain.faces import FaceBox
 from content_engine.piece_types.clip.domain.ffmpeg_args import OUTPUT_H, OUTPUT_W
+from content_engine.piece_types.clip.domain.hook_ass import HOOK_STYLE_NAME
 from content_engine.piece_types.clip.domain.timeline import Timeline
 from content_engine.piece_types.clip.domain.verify import Check, frame_list
 from content_engine.shared.transcript import Word
@@ -216,7 +217,7 @@ def wrong_fonts(fonts: list[FontPick], style: CaptionStyle) -> list[FontPick]:
     return [pick for pick in fonts if not right(pick)]
 
 
-def check_fonts(fonts: list[FontPick], style: CaptionStyle) -> Check:
+def check_fonts(fonts: list[FontPick], style: CaptionStyle, name: str = "caption font") -> Check:
     """Check that libass drew every caption with the style's font and weight, no fallback.
 
     The `caption font` check of `verify-clip`, which `compose` also runs before burning
@@ -227,6 +228,7 @@ def check_fonts(fonts: list[FontPick], style: CaptionStyle) -> Check:
     Args:
         fonts: The fonts libass looked for and used, from `parse_font_picks`.
         style: The caption style, read from the ASS file.
+        name: Name of the check. `hook font` for the hook file (`check_hook`).
 
     Returns:
         The check, blocking.
@@ -250,7 +252,7 @@ def check_fonts(fonts: list[FontPick], style: CaptionStyle) -> Check:
         value = ", ".join(f"{pick.requested} -> {pick.chosen}" for pick in wrong)
     weight = " Bold" if style.bold else ""
     return Check(
-        name="caption font",
+        name=name,
         value=value,
         limit=f"only {style.font_name}{weight}",
         ok=bool(fonts) and not wrong,
@@ -573,12 +575,14 @@ def _face_check(
     keyframes: list[CropKeyframe],
     faces: list[FaceBox],
     cut_frames: list[int],
+    name: str = "captions clear of face",
 ) -> Check:
     """Check that the caption box never overlaps the face box on any frame.
 
     The face of each frame comes from `face_at`, scaled to the output (`face_box_px`),
     and the gap from `box_gap`. The value lists the frames over the face and the
-    closest gap; frames without captions or without a face are not compared.
+    closest gap; frames without captions or without a face are not compared. `name`
+    is `hook clear of face` for the hook file (`check_hook`).
     """
     cut_ms = cut_frame_starts_ms(cut_frames)
     over: list[int] = []
@@ -595,7 +599,7 @@ def _face_check(
         if gap < 0:
             over.append(frame.frame)
     return Check(
-        name="captions clear of face",
+        name=name,
         value=f"{frame_list(over)} over the face; closest {closest:.0f} px"
         if closest is not None
         else "no frame with captions and a face",
@@ -604,11 +608,14 @@ def _face_check(
     )
 
 
-def _safe_zone_check(frames: list[CaptionFrame], safe_zone: SafeZone) -> Check:
+def _safe_zone_check(
+    frames: list[CaptionFrame], safe_zone: SafeZone, name: str = "captions in safe zone"
+) -> Check:
     """Report the frames whose caption box leaves the platform safe zone (a warning only).
 
     With `ORGANIC_SAFE_ZONE` the box must stay within x 65-888 and y 160-1520. The value
-    also gives the lowest bottom edge reached, in output pixels.
+    also gives the lowest bottom edge reached, in output pixels. `name` is
+    `hook in safe zone` for the hook file (`check_hook`).
     """
     left, top = safe_zone.left, safe_zone.top
     right, bottom = OUTPUT_W - safe_zone.right, OUTPUT_H - safe_zone.bottom
@@ -622,9 +629,65 @@ def _safe_zone_check(frames: list[CaptionFrame], safe_zone: SafeZone) -> Check:
         if box.x1 < left or box.y1 < top or box.x2 + 1 > right or box.y2 + 1 > bottom:
             outside.append(frame.frame)
     return Check(
-        name="captions in safe zone",
+        name=name,
         value=f"{frame_list(outside)} outside; lowest edge {lowest:.0f} px",
         limit=f"x {left}-{right}, y {top}-{bottom} px",
         ok=not outside,
         blocking=False,
     )
+
+
+def check_hook(
+    ass_text: str,
+    frames: list[CaptionFrame],
+    fonts: list[FontPick],
+    keyframes: list[CropKeyframe],
+    faces: list[FaceBox],
+    cut_frames: list[int],
+    end_frame: int,
+    safe_zone: SafeZone = ORGANIC_SAFE_ZONE,
+    fps: int = 30,
+) -> list[Check]:
+    """Check the burned hook of a clip: font, time on screen, face and safe zone.
+
+    The same limits as the captions (`check_captions`), measured on the hook file drawn
+    alone by libass, plus its time on screen. Four checks:
+
+    1. `hook font`: libass used only the style's family and weight (`check_fonts`).
+    2. `hook on screen`: drawn on frames 0 to `end_frame` - 1 and on no other frame.
+    3. `hook clear of face`: on no frame does the hook box overlap the face box.
+    4. `hook in safe zone`: the hook box stays inside `safe_zone`. Only a warning.
+
+    Args:
+        ass_text: The whole text of the hook file, from `hook_ass`.
+        frames: What libass drew on each frame, from `probe_captions`.
+        fonts: The fonts libass picked, from `probe_captions`.
+        keyframes: The camera path the clip was made with, one keyframe per frame.
+        faces: Boxes of the main face, in mezzanine pixels, sorted by `t_ms`.
+        cut_frames: Frames of the cuts, from `cut_at_frames`.
+        end_frame: First frame without the hook, from `hook_end_frame`.
+        safe_zone: Margins of the platform buttons. `ORGANIC_SAFE_ZONE` by default.
+        fps: Frame rate of the clip.
+
+    Returns:
+        The four checks. The hook passes if the three blocking ones are `ok`.
+
+    Raises:
+        ValueError: If the file has no `Style: Hook,...` line (`read_ass_style`).
+    """
+    style = read_ass_style(ass_text, HOOK_STYLE_NAME)
+    drawn = [frame.frame for frame in frames if frame.caption is not None]
+    expected = f"frames 0-{end_frame - 1} ({end_frame / fps:.1f} s)"
+    return [
+        check_fonts(fonts, style, name="hook font"),
+        Check(
+            name="hook on screen",
+            value=f"frames {drawn[0]}-{drawn[-1]} ({len(drawn)} frames)"
+            if drawn
+            else "nothing drawn",
+            limit=expected,
+            ok=drawn == list(range(end_frame)),
+        ),
+        _face_check(frames, keyframes, faces, cut_frames, name="hook clear of face"),
+        _safe_zone_check(frames, safe_zone, name="hook in safe zone"),
+    ]

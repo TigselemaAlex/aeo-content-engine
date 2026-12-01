@@ -6,9 +6,13 @@ from content_engine.piece_types.clip.domain.decision_rules import (
     brand_terms,
     check_decision,
     decision_timeline,
+    decision_words,
     edit_distance,
+    emphasis_words,
     figures,
+    removed_words,
 )
+from content_engine.piece_types.clip.domain.sound import SoundMap, SoundSpan
 from content_engine.piece_types.clip.domain.timeline import Segment, build_timeline_from_segments
 from tests.unit.clip_decision_data import MOMENT, SPEC, WORDS, decision
 
@@ -123,9 +127,10 @@ PAUSED = [
 
 def test_kept_pause_stays_in_the_clip() -> None:
     kept = decision(keep_pauses=[{"after_word": 49, "reason": "before the answer"}])
-    # Split at the pause: 0-24 920 and 26 940-51 920 ms = 49 900 ms. Kept: one cut
-    # 0-51 920 ms, so the clip is 2020 ms longer.
-    assert decision_timeline(decision(), PAUSED, SPEC).duration_ms == 49900
+    # Split at the pause after "answer." (a sentence end, over 1 s): 300 ms on each
+    # side, 0-25 100 and 26 700-51 920 ms = 50 320 ms. Kept: one cut 0-51 920 ms.
+    assert PAUSED[49].text == "answer."
+    assert decision_timeline(decision(), PAUSED, SPEC).duration_ms == 50320
     assert decision_timeline(kept, PAUSED, SPEC).duration_ms == 51920
     assert check_decision(kept, PAUSED, MOMENT, SPEC) == []
 
@@ -266,3 +271,36 @@ def test_edit_distance() -> None:
 def test_timeline_from_segments_needs_a_segment() -> None:
     with pytest.raises(ValueError, match="at least one segment"):
         build_timeline_from_segments(WORDS, [])
+
+
+def test_decision_words_follow_the_play_order_without_extra_cuts() -> None:
+    cold_open = decision(
+        segments=[
+            {"from_word": 80, "to_word": 82, "role": "hook"},
+            {"from_word": 0, "to_word": 4, "role": "body"},
+        ],
+        extra_cuts=[{"from_word": 2, "to_word": 3, "reason": "repeats"}],
+    )
+
+    assert [word.i for word in decision_words(cold_open, WORDS)] == [80, 81, 82, 0, 1, 4]
+
+
+def test_a_repeated_word_at_an_extra_cut_keeps_the_copy_with_voice() -> None:
+    # Words 3 and 4 say the same word; Claude cuts 4-6 and keeps 3, but only 4 sounds.
+    words = [
+        *WORDS[:3],
+        WORDS[3].model_copy(update={"text": "Second,"}),
+        WORDS[4].model_copy(update={"text": "second,"}),
+        *WORDS[5:],
+    ]
+    cut = decision(extra_cuts=[{"from_word": 4, "to_word": 6, "reason": "false start"}])
+    voiced_second = SoundMap(spans=[SoundSpan(start_ms=2000, end_ms=2300)])
+
+    assert removed_words(cut, words) == {4, 5, 6}
+    assert removed_words(cut, words, voiced_second) == {3, 5, 6}
+    assert [w.i for w in decision_words(cut, words, voiced_second)][:5] == [0, 1, 2, 4, 7]
+
+
+def test_emphasis_words_split_zooms_from_caption_keywords() -> None:
+    assert emphasis_words(decision(), "zoom") == [10, 30]
+    assert emphasis_words(decision(), "caption_keyword") == [5]

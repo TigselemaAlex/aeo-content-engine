@@ -118,31 +118,34 @@ def _gray_frames(path: Path) -> Iterator[np.ndarray]:
 
 
 def _match_db(
-    output: np.ndarray, source: np.ndarray, window: CropKeyframe, cover: Box | None = None
+    output: np.ndarray, source: np.ndarray, window: CropKeyframe, covers: list[Box] | None = None
 ) -> float:
     """Return how well an output frame matches one window of a mezzanine frame, in dB.
 
     Crops `source` (a gray mezzanine frame) at `window`, shrinks `output` (a gray
     1080x1920 frame) back to the window size by averaging pixels (`INTER_AREA`) and
-    compares the two with PSNR: the higher, the closer. With `cover` (the box of the
-    captions burned on that frame, in output pixels), the pixels under it
-    (`window_cover`) are left out, because the mezzanine has no captions: the mean of
+    compares the two with PSNR: the higher, the closer. With `covers` (the boxes of the
+    captions and the hook burned on that frame, in output pixels), the pixels under
+    them (`window_cover`) are left out, because the mezzanine has neither: the mean of
     the squared differences is taken over the other pixels only, and PSNR =
-    10 x log10(255² / mean) dB. The mean has a floor of 1e-10, so two identical crops
-    give a finite value instead of a division by zero. On the test stretch the cover of
-    a full line is 296 x 67 px, 3 % of the 608x1080 window; without it the worst frame
-    fell to 20.1 dB, with it 43.8 dB (docs/03 §5.7).
+    10 x log10(255² / mean) dB. Overlapping covers count their pixels once. The mean
+    has a floor of 1e-10, so two identical crops give a finite value instead of a
+    division by zero. On the test stretch the cover of a full line is 296 x 67 px, 3 %
+    of the 608x1080 window; without it the worst frame fell to 20.1 dB, with it
+    43.8 dB (docs/03 §5.7).
     """
     reference = source[window.y : window.y + window.h, window.x : window.x + window.w]
     shrunk = cv2.resize(output, (window.w, window.h), interpolation=cv2.INTER_AREA)
-    if cover is None:
+    if not covers:
         return float(cv2.PSNR(shrunk, reference))
-    x1, y1, x2, y2 = window_cover(cover, window)
+    kept = np.ones(shrunk.shape, dtype=bool)
+    for cover in covers:
+        x1, y1, x2, y2 = window_cover(cover, window)
+        kept[y1:y2, x1:x2] = False
     difference = shrunk.astype(np.float32) - reference.astype(np.float32)
     squared = difference * difference
-    kept_pixels = squared.size - (y2 - y1) * (x2 - x1)
-    kept_sum = float(squared.sum()) - float(squared[y1:y2, x1:x2].sum())
-    mse = max(kept_sum / max(kept_pixels, 1), 1e-10)
+    kept_pixels = int(kept.sum())
+    mse = max(float(squared[kept].sum()) / max(kept_pixels, 1), 1e-10)
     return 10 * math.log10(255**2 / mse)
 
 
@@ -150,7 +153,7 @@ def match_frames(
     mezzanine_path: Path,
     clip_path: Path,
     keyframes: list[CropKeyframe],
-    covers: list[Box | None] | None = None,
+    covers: list[list[Box]] | None = None,
 ) -> list[FrameMatch]:
     """Compare every frame of the clip with its own crop window and its neighbours'.
 
@@ -166,10 +169,10 @@ def match_frames(
         mezzanine_path: Mezzanine the clip was made from.
         clip_path: Vertical clip from `compose_clip`.
         keyframes: The camera path the clip was made with, one keyframe per frame.
-        covers: For a clip with burned captions, the caption box of each frame (from
-            `probe_captions`), left out of the comparison of that frame with every
-            window. None compares whole frames, and so does a frame whose cover is
-            None or missing from the list.
+        covers: For a clip with burned captions or hook, the boxes drawn on each frame
+            (from `probe_captions`, one per file), left out of the comparison of that
+            frame with every window. None compares whole frames, and so does a frame
+            whose list is empty or missing.
 
     Returns:
         One match per compared frame, in frame order.
@@ -186,7 +189,7 @@ def match_frames(
     matches: list[FrameMatch] = []
     pairs = zip(_gray_frames(mezzanine_path), _gray_frames(clip_path), keyframes, strict=False)
     for frame, (source, output, window) in enumerate(pairs):
-        cover = covers[frame] if covers is not None and frame < len(covers) else None
+        cover = covers[frame] if covers is not None and frame < len(covers) else []
         own = _match_db(output, source, window, cover)
         neighbours = [
             _match_db(output, source, other, cover)

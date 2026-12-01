@@ -7,6 +7,7 @@ from content_engine.piece_types.clip.domain.caption_checks import (
     box_gap,
     check_captions,
     check_fonts,
+    check_hook,
     highlight_plane,
     highlight_switches,
     read_ass_events,
@@ -23,6 +24,7 @@ from content_engine.piece_types.clip.domain.captions_ass import (
     words_in_clip,
 )
 from content_engine.piece_types.clip.domain.faces import FaceBox
+from content_engine.piece_types.clip.domain.hook_ass import HookStyle, hook_ass
 from content_engine.piece_types.clip.domain.timeline import Cut, Timeline
 from content_engine.shared.transcript import Word
 
@@ -271,3 +273,51 @@ def test_highlight_plane_needs_a_brighter_channel() -> None:
     assert highlight_plane(STYLE) == ("b", 148)
     with pytest.raises(ValueError, match="brighter"):
         highlight_plane(CaptionStyle(highlight_color="#000000"))
+
+
+HOOK_ASS = hook_ass("Only 10% of brands show up", ["10%"], HookStyle(), end_frame=30)
+HOOK_BOX = Box(x1=236, y1=160, x2=843, y2=313)
+
+
+def hook_frames(last: int) -> list[CaptionFrame]:
+    """The hook drawn on frames 0 to `last`, at the size measured on test clip B."""
+    return [
+        CaptionFrame(frame=f, caption=HOOK_BOX if f <= last else None, highlight=None)
+        for f in range(FRAMES)
+    ]
+
+
+def hook_results(
+    frames: list[CaptionFrame], faces: list[FaceBox] = FACES
+) -> dict[str, tuple[bool, str, bool]]:
+    checks = check_hook(HOOK_ASS, frames, FIGTREE, KEYFRAMES, faces, [], end_frame=30)
+    return {check.name: (check.ok, check.value, check.blocking) for check in checks}
+
+
+def test_a_hook_on_its_frames_above_the_face_passes() -> None:
+    results = hook_results(hook_frames(last=29))
+
+    assert list(results) == [
+        "hook font",
+        "hook on screen",
+        "hook clear of face",
+        "hook in safe zone",
+    ]
+    assert all(ok for ok, _, _ in results.values())
+    assert results["hook on screen"][1] == "frames 0-29 (30 frames)"
+    # The face starts at 300 x 1920 / 1080 = 533.3 px; the hook's last row is 313,
+    # so its edge is at 314: 533.3 - 314 = 219.3.
+    assert results["hook clear of face"][1] == "0 over the face; closest 219 px"
+
+
+def test_a_hook_that_stays_too_long_fails() -> None:
+    ok, value, _ = hook_results(hook_frames(last=30))["hook on screen"]
+
+    assert not ok
+    assert value == "frames 0-30 (31 frames)"
+
+
+def test_a_hook_over_the_face_fails() -> None:
+    high_face = [FaceBox(t_ms=0, x=700, y=100, w=500, h=500, score=0.9)]
+
+    assert not hook_results(hook_frames(last=29), faces=high_face)["hook clear of face"][0]

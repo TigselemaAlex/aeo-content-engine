@@ -74,6 +74,14 @@ def test_concat_filter_joins_video_and_audio_separately() -> None:
     )
 
 
+def test_concat_filter_fades_each_audio_cut_at_both_ends() -> None:
+    graph = concat_filter(frame_counts=[53, 76], audio_ms=[1620, 2680])
+
+    assert "[1:a]asetpts=PTS-STARTPTS,afade=t=in:d=0.010,afade=t=out:st=1.610:d=0.010[a0]" in graph
+    assert "[3:a]asetpts=PTS-STARTPTS,afade=t=in:d=0.010,afade=t=out:st=2.670:d=0.010[a1]" in graph
+    assert graph.endswith("[a0][a1]concat=n=2:v=0:a=1[a]")
+
+
 def test_concat_filter_with_one_cut() -> None:
     assert concat_filter(frame_counts=[30]) == (
         "[0:v]setpts=PTS-STARTPTS,fps=30,trim=end_frame=30,setpts=PTS-STARTPTS[v0];"
@@ -119,7 +127,7 @@ def test_build_extract_args_cuts_video_and_audio_and_joins_them() -> None:
         "-i",
         "video.mp4",
         "-filter_complex",
-        concat_filter(frame_counts=[53, 76]),
+        concat_filter(frame_counts=[53, 76], audio_ms=[1620, 2680]),
         "-map",
         "[v]",
         "-map",
@@ -164,6 +172,19 @@ def test_compose_filter_burns_captions_after_the_scale() -> None:
     )
 
 
+def test_compose_filter_burns_the_hook_after_the_captions() -> None:
+    first = CropKeyframe(t_ms=0, x=820, y=0, w=608, h=1080)
+
+    graph = compose_filter(
+        first=first, commands_file="crop.cmd", captions_file="captions.ass", hook_file="hook.ass"
+    )
+
+    assert graph.endswith(
+        "format=yuv420p,ass=filename=captions.ass:fontsdir=fonts,"
+        "ass=filename=hook.ass:fontsdir=fonts[v]"
+    )
+
+
 def test_build_compose_args_passes_the_captions_to_the_filter() -> None:
     first = CropKeyframe(t_ms=0, x=820, y=0, w=608, h=1080)
 
@@ -183,7 +204,7 @@ def test_build_compose_args_normalizes_and_encodes_the_mezzanine_audio() -> None
     graph = args[args.index("-filter_complex") + 1]
     assert graph.split(";")[1] == (
         "[0:a]volume=14.44dB,aresample=192000,"
-        "alimiter=limit=0.794328:attack=5:release=50:level=false:latency=true,"
+        "alimiter=limit=0.749894:attack=5:release=50:level=false:latency=true,"
         "aresample=48000,asetpts=N/SR/TB[a]"
     )
     assert args[args.index("-map") + 1 :][:3] == ["[v]", "-map", "[a]"]

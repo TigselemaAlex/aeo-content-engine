@@ -7,9 +7,11 @@ list means the decision is valid.
 
 import re
 from decimal import Decimal
+from typing import Literal
 
 from content_engine.piece_types.clip.domain.clip_spec import ClipDecideSpec
 from content_engine.piece_types.clip.domain.decision import EditDecision
+from content_engine.piece_types.clip.domain.sound import SoundMap
 from content_engine.piece_types.clip.domain.timeline import (
     Segment,
     Timeline,
@@ -159,7 +161,7 @@ def _letter_words(text: str) -> set[str]:
     return {word.lower() for word in _LETTERS.findall(text)}
 
 
-def _bare(text: str) -> str:
+def bare_word(text: str) -> str:
     """A word without punctuation, in lower case, to compare spellings."""
     return re.sub(r"[^\w%]", "", text).lower()
 
@@ -172,7 +174,7 @@ def edit_distance(a: str, b: str) -> int:
     letters for a glossary term (docs/03 §4.2).
 
     Args:
-        a: The text as heard, usually already stripped by `_bare`.
+        a: The text as heard, usually already stripped by `bare_word`.
         b: The text it would become.
 
     Returns:
@@ -210,7 +212,53 @@ def _removed_words(decision: EditDecision) -> frozenset[int]:
     )
 
 
-def decision_timeline(decision: EditDecision, words: list[Word], spec: ClipDecideSpec) -> Timeline:
+def removed_words(
+    decision: EditDecision, words: list[Word], sound: SoundMap | None = None
+) -> frozenset[int]:
+    """Return the words Claude's `extra_cuts` remove, keeping the voiced copy of a repeat.
+
+    A false start often repeats the word at the edge of the cut ("Second, | second, use
+    the exact word- …"). When the word just before an extra cut is the same word as the
+    first one cut (or the word just after it, the same as the last one cut), the copy
+    with more sound stays: the transcript can put the spoken word on the copy Claude
+    cut. On test clip C, AssemblyAI wrote "Second," twice and put the first, the one
+    Claude kept, on near-silence (-48 to -55 dB over a -56 dB room), so the clip said
+    only "Se" (T2.7, decided by Alex on 1 dec 2026). Without `sound` nothing is swapped.
+
+    Args:
+        decision: Claude's edit decisions.
+        words: The transcript words, indexed by position.
+        sound: Where the original's audio has sound, or None.
+
+    Returns:
+        The positions of the removed words.
+    """
+    removed = set(_removed_words(decision))
+    if sound is None:
+        return frozenset(removed)
+
+    def heard(k: int) -> float:
+        return sound.share(words[k].start_ms, words[k].end_ms)
+
+    for cut in decision.extra_cuts:
+        for kept, cut_word in ((cut.from_word - 1, cut.from_word), (cut.to_word + 1, cut.to_word)):
+            if (
+                0 <= kept < len(words)
+                and kept not in removed
+                and bare_word(words[kept].text) == bare_word(words[cut_word].text)
+                and heard(cut_word) > heard(kept)
+            ):
+                removed.discard(cut_word)
+                removed.add(kept)
+    return frozenset(removed)
+
+
+def decision_timeline(
+    decision: EditDecision,
+    words: list[Word],
+    spec: ClipDecideSpec,
+    sound: SoundMap | None = None,
+) -> Timeline:
     """Build the clip's timeline from Claude's decisions (docs/03 §5.1).
 
     Segments play in Claude's order; fillers, `extra_cuts` and pauses longer than
@@ -220,6 +268,9 @@ def decision_timeline(decision: EditDecision, words: list[Word], spec: ClipDecid
         decision: Claude's edit decisions.
         words: The transcript words, indexed by position.
         spec: The clip rules (pause limit, J cut).
+        sound: Where the original's audio has sound, so each cut edge follows the real
+            voice (`segment_to_padded_cut`). None uses the transcript times alone, as
+            `check_decision` does: Claude's step has no sound map yet.
 
     Returns:
         The audio and image cuts of the clip.
@@ -231,11 +282,51 @@ def decision_timeline(decision: EditDecision, words: list[Word], spec: ClipDecid
     return build_timeline_from_segments(
         words=words,
         segments=[Segment(from_word=s.from_word, to_word=s.to_word) for s in decision.segments],
-        also_remove=_removed_words(decision),
+        also_remove=removed_words(decision, words, sound),
         pause_max_ms=spec.pause_max_ms,
         j_cut_frames=spec.j_cut_frames,
         keep_pauses_after=tuple(pause.after_word for pause in decision.keep_pauses),
+        sound=sound,
     )
+
+
+def decision_words(
+    decision: EditDecision, words: list[Word], sound: SoundMap | None = None
+) -> list[Word]:
+    """Return the words of Claude's segments in play order, without its `extra_cuts`.
+
+    Segments come in the order the clip plays them, so a cold open's hook comes first.
+    Fillers stay: the captions drop them (`words_in_clip`).
+
+    Args:
+        decision: Claude's edit decisions.
+        words: The transcript words, indexed by position.
+        sound: Where the original's audio has sound, so a repeated word keeps its voiced
+            copy (`removed_words`); the same one `decision_timeline` gets.
+
+    Returns:
+        The words, in the order the clip plays them.
+    """
+    removed = removed_words(decision, words, sound)
+    return [
+        words[k]
+        for segment in decision.segments
+        for k in range(segment.from_word, segment.to_word + 1)
+        if k not in removed
+    ]
+
+
+def emphasis_words(decision: EditDecision, kind: Literal["zoom", "caption_keyword"]) -> list[int]:
+    """Return the word indices of Claude's emphasis of one kind, in the order Claude gave.
+
+    Args:
+        decision: Claude's edit decisions.
+        kind: `zoom` for the camera path, `caption_keyword` for the captions.
+
+    Returns:
+        The word indices.
+    """
+    return [emphasis.word for emphasis in decision.emphasis if emphasis.kind == kind]
 
 
 def _check_segments(decision: EditDecision, window: Segment, spec: ClipDecideSpec) -> list[str]:
@@ -372,15 +463,15 @@ def check_decision(
                 f"they must be at least {spec.zoom_min_gap_ms / 1000:g} s apart."
             )
 
-    glossary = {_bare(term) for term in spec.glossary}
+    glossary = {bare_word(term) for term in spec.glossary}
     for fix in decision.caption_fixes:
         if not kept(fix.word):
             errors.append(f"Caption fix on word {fix.word}, which does not stay in the clip.")
             continue
-        heard = _bare(words[fix.word].text)
-        distance = edit_distance(heard, _bare(fix.text))
+        heard = bare_word(words[fix.word].text)
+        distance = edit_distance(heard, bare_word(fix.text))
         small = distance <= spec.caption_fix_max_edits
-        glossary_spelling = _bare(fix.text) in glossary and distance * 2 <= len(heard)
+        glossary_spelling = bare_word(fix.text) in glossary and distance * 2 <= len(heard)
         if not (small or glossary_spelling):
             errors.append(
                 f"Caption fix {words[fix.word].text!r} -> {fix.text!r} changes {distance} "
@@ -405,9 +496,9 @@ def _check_text(
         errors.append(
             f"`hook.text` has {len(hook_words)} words; at most {spec.hook_max_words} are allowed."
         )
-    in_hook = _letter_words(decision.hook.text) | {_bare(word) for word in hook_words}
+    in_hook = _letter_words(decision.hook.text) | {bare_word(word) for word in hook_words}
     for keyword in decision.hook.keywords:
-        if not all(_bare(part) in in_hook for part in keyword.split()):
+        if not all(bare_word(part) in in_hook for part in keyword.split()):
             errors.append(f"Hook keyword {keyword!r} is not in `hook.text`.")
 
     window_text = " ".join(words[k].text for k in range(window.from_word, window.to_word + 1))
