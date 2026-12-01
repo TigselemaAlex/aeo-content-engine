@@ -169,7 +169,7 @@ Los archivos (MP4, PNG, JSON) se suben **antes** de la transacción, con claves 
 | `quote.render` | cpu | Plantilla → PNG con Playwright | 3 | 3 min | 2 |
 | `carousel.generate` | io | Contenido de slides + copy | 3 | 3 min | 2 |
 | `carousel.render` | cpu | Plantilla → PNG por slide + PDF | 3 | 5 min | 2 |
-| `clip.decide` | io | JSON de decisiones + copy del post (doc 03 §4) | 3 | 3 min | 2 |
+| `clip.decide` | io | JSON de decisiones de edición (doc 03 §4); el copy del post del clip no sale de aquí por ahora (decisión de Alex, T2.6) | 3 | 3 min | 2 |
 | `clip.extract` | cpu | Timeline + intermedio (doc 03 §5.1–5.2) | 3 | 10 min | 2 |
 | `clip.analyze` | cpu | Caras y keyframes de recorte (doc 03 §5.3) | 3 | 10 min | 2 |
 | `clip.compose` | cpu | Overlays + render final con el audio a −14 LUFS: mide el intermedio y aplica ganancia fija + limitador a −2 dBTP, AAC 256 kbps (doc 03 §5.4–5.6) | 2 | 15 min | 2 |
@@ -262,7 +262,7 @@ Reglas para escribir un paso:
 | Error | Ejemplos | Qué pasa |
 | --- | --- | --- |
 | `RetryableError` | Timeout, error de red, 5xx, 429, `ffmpeg` cortado por falta de memoria | Vuelve a `pending` con `run_after = ahora + espera`. Si es 429 y el proveedor indica cuánto esperar, se respeta |
-| `PermanentError` | Archivo corrupto, video sin audio, más de 2 h, JSON inválido después de la reparación, fuente faltante, intermedio con un número de fotogramas distinto al del timeline (`03` §5.2), intermedio sin audio audible (≤ −70 LUFS, `03` §5.6) | `failed` sin reintentar |
+| `PermanentError` | Archivo corrupto, video sin audio, más de 2 h, JSON que incumple el esquema o las reglas después de la reparación (`DecisionRejected`, T2.6), respuesta rechazada o negativa de Claude (`refusal`), cortada por `max_tokens` o sin texto, fuente faltante, intermedio con un número de fotogramas distinto al del timeline (`03` §5.2), intermedio sin audio audible (≤ −70 LUFS, `03` §5.6) | `failed` sin reintentar |
 | `NeedsConfirmation` | Calidad dudosa en `probe` (RF-05) | El paso termina bien; el trabajo pasa a `needs_confirmation` y los dependientes esperan |
 | `BudgetExceeded` | Se superaría el tope del trabajo | El paso vuelve a `pending` sin gastar un intento; el trabajo pasa a `paused_budget` |
 | Cualquier otro | Error de programación | Se trata como recuperable una vez; si se repite, `failed`, y queda en logs y Sentry |

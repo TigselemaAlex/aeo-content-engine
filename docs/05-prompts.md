@@ -73,7 +73,7 @@ Cada párrafo lleva minuto, hablante e índices de palabras. Claude responde con
 | `newsletter` | `text.generate` | Sonnet | Newsletter estructurada | 1 |
 | `quote` | `quote.generate` | Sonnet | Rango de la frase + copy | 2 |
 | `carousel` | `carousel.generate` | Sonnet | Slides + copy | 2 |
-| `clip_decide` | `clip.decide` | Sonnet | JSON de decisiones de edición + copy | 2 |
+| `clip_decide` | `clip.decide` | Sonnet | JSON de decisiones de edición | 2 |
 | `validate` | `validate` | Haiku | Problemas encontrados | 1 (citas) / 3 |
 | `edit_spec_import` | `edit_spec.import` | Sonnet | Propuesta de perfil y Edit Spec | 3 |
 | `correction_match` | `corrections.match` | Haiku | Regla aceptada que se repite, o ninguna | 3 |
@@ -189,7 +189,7 @@ Claude **no escribe la cita**: elige el rango de palabras. El texto se toma tal 
 
 ### 3.7 `clip_decide` (RF-10)
 
-Definido en `03-edicion-de-clips.md` §4. **Recibe** las palabras del momento con índice, las muletillas marcadas y las pausas en milisegundos, además de las reglas de `hook`, `pacing`, `format_length`, `tone` y `never_do`. **Devuelve** el JSON de decisiones más el `copy` del post del clip.
+Definido en `03-edicion-de-clips.md` §4. **Recibe** las palabras del momento más su margen (±15 s), una línea por frase con su rango de palabras, los segundos que dura en el clip ya sin muletillas ni pausas largas (un decimal) y las palabras con su índice; las muletillas van como `<filler>` y las pausas largas como `<pause 1.2 s>`. Del spec recibe las reglas por área (`hook`, `pacing`, `format_length`, `tone`, `story`, `cta`), el glosario, los CTAs aprobados y `never_do`. Se muestran segundos porque Claude no puede medir tiempo; Claude sigue respondiendo solo con índices de palabras. **Devuelve** el JSON de decisiones (`EditDecision`). El `copy` del post del clip no se pide por ahora (decisión de Alex, T2.6); falta decidir dónde se escribe. Versión 1 desde la T2.6 (`worker/prompts/clip_decide.md.j2`).
 
 ### 3.8 `validate` (RF-11)
 
@@ -302,10 +302,12 @@ id: post
 version: 3
 model_role: generate        # generate | validate
 max_tokens: 2000
-temperature: 0.7
+effort: medium              # low | medium | high | xhigh | max
 output_schema: PostOutput   # modelo Pydantic
 ---
 ```
+
+Sin `temperature`: los modelos actuales la rechazan; el control es `effort`. `clip_decide` usa `high` y `max_tokens: 16000`. El encabezado lo lee `shared/prompt.py` (T2.6): acepta solo estos seis campos y falla si falta uno o sobra otro.
 
 - Plantillas Jinja2; las variables vienen de modelos Pydantic, no de diccionarios sueltos.
 - Cada paso guarda en `piece_versions.generation` el `prompt_id@version`, el modelo usado y los tokens. Así se sabe con qué prompt salió cada pieza.
@@ -329,6 +331,8 @@ Un set pequeño y fijo, en `worker/evals/`:
 
 Se corre antes de cambiar un prompt o un modelo. Los resultados se guardan en `worker/evals/results/` con la fecha y la versión.
 
+**Estado (T2.6):** solo existe el spec de Guidepost (`worker/evals/specs/guidepost-clip.json`); la evaluación de `clip_decide` se hizo a mano con `decide-clip` sobre los momentos A, B y C de la grabación de prueba (`03` §10). El script que mide el % de salidas válidas al primer intento queda para la T5.2.
+
 ---
 
 ## 8. Tokens estimados por video (1 hora, 20 piezas)
@@ -341,8 +345,8 @@ Se corre antes de cambiar un prompt o un modelo. Los resultados se guardan en `w
 | Newsletter | 1 | 2k | 19k | 1,5k | Sonnet |
 | Carruseles | 4 | 4 × 2k | 4 × 19k | 4 × 1k | Sonnet |
 | Citas | 2 | 2 × 1,5k | 2 × 19k | 2 × 0,4k | Sonnet |
-| Clips | 6 | 6 × 4k | 6 × 19k | 6 × 1,2k | Sonnet |
-| Reparaciones (~15 %) | ~3 | ~10k | ~57k | ~3k | Sonnet |
+| Clips | 6 | 6 × ~6,2k (sin caché por ahora; medido en la T2.6) | — | 6 × 2–3,9k por clip, reparación incluida (con razonamiento; T2.6) | Sonnet |
+| Reparaciones (~15 %; en la T2.6, 2 de 6 en clips) | ~3 | ~10k | ~57k | ~3k | Sonnet |
 | Validación | 20 | 20 × 3k | — | 20 × 0,3k | Haiku |
 | **Total Sonnet** | | **~80k** | **~440k** | **~32k** | |
 | **Total Haiku** | | **~60k** | — | **~6k** | |

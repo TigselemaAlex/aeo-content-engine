@@ -168,7 +168,7 @@ worker/
     ├── main.py                       # CLI: comandos de desarrollo por paso (cut, camera-path, compose, verify-clip…), prototype (T2.7) y worker io | cpu | maintenance (Sprint 4)
     ├── bootstrap.py                  # raíz de composición: arma adaptadores y contexto
     ├── config.py                     # pydantic-settings (variables de entorno)
-    ├── shared/                       # núcleo compartido: ids, errores, tiempo, Money, transcript (Word, Transcript)
+    ├── shared/                       # núcleo compartido: ids, errors (StepError y los 4 de 04 §6.1), tiempo, Money, transcript (Word, Transcript), prompt (PromptHeader, PromptTemplate, ModelRole, Effort; T2.6)
     ├── ports/                        # interfaces (Protocol)
     │   ├── llm.py  transcription.py  storage.py  media.py  repositories.py
     ├── orchestrator/                 # entrada: escucha, toma, latido, completa, registro de pasos
@@ -186,7 +186,7 @@ worker/
     │   ├── post/  blog/  newsletter/  quote/  carousel/
     │   └── clip/
     │       ├── steps/                # decide, extract, analyze, compose, verify
-    │       └── domain/               # timeline, faces, camera_path, sendcmd, path_checks, verify, captions_ass, caption_checks, loudness, audio_checks, render_plan, ffmpeg_args
+    │       └── domain/               # timeline, faces, camera_path, sendcmd, path_checks, verify, captions_ass, caption_checks, loudness, audio_checks, render_plan, ffmpeg_args, decision, decision_rules, decide_prompt, clip_spec (T2.6)
     └── adapters/
         ├── db/                       # psycopg: repositorios y la cola
         ├── llm/anthropic.py
@@ -205,7 +205,7 @@ worker/
 | `orchestrator` | `ports`, `modules/*/api`, `piece_types/registry` | `adapters` (los recibe de `bootstrap`) |
 | `bootstrap.py` | Todo | — |
 
-**Qué entra a `shared`.** Solo lo que cumple las tres condiciones: (1) lo usan dos o más módulos, (2) son datos, sin reglas de negocio de un módulo, y (3) cambia poco. Ejemplo: `shared/transcript.py` tiene `Word` y `Transcript` porque la transcripción con índices de palabra es el idioma común de `ingest`, `clip` y las demás piezas; en cambio, la lista de muletillas (`is_filler_word`) se queda en `modules/ingest/domain`, porque decidir qué es una muletilla es una regla de `ingest`.
+**Qué entra a `shared`.** Solo lo que cumple las tres condiciones: (1) lo usan dos o más módulos, (2) son datos, sin reglas de negocio de un módulo, y (3) cambia poco. Ejemplo: `shared/transcript.py` tiene `Word` y `Transcript` porque la transcripción con índices de palabra es el idioma común de `ingest`, `clip` y las demás piezas; en cambio, la lista de muletillas (`is_filler_word`) se queda en `modules/ingest/domain`, porque decidir qué es una muletilla es una regla de `ingest`. `shared/prompt.py` (T2.6) lee el encabezado y arma el texto de todos los prompts; es el único `shared` con bibliotecas de terceros (`jinja2`, `yaml`), ambas puras: no tocan red, disco ni procesos. El puerto `ports/llm.py` devuelve el texto de la respuesta, no un modelo: cada paso lo valida con su propio modelo Pydantic, así una respuesta inválida vuelve a Claude para la reparación en vez de cortar el paso.
 
 Ejemplo de puerto y adaptador:
 

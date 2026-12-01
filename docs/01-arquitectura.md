@@ -345,7 +345,7 @@ Interfaces en el worker (Python, `Protocol`). La implementación activa se elige
 | Interfaz | Métodos principales | Implementación MVP | Alternativas |
 | --- | --- | --- | --- |
 | `TranscriptionProvider` | `transcribe(audio_url) -> Transcript` | AssemblyAI | Deepgram, Whisper |
-| `LLMProvider` | `generate_json(prompt, schema, model_role) -> (data, usage)` | Claude (Sonnet para generar, Haiku para validar) | Cualquier modelo con salida estructurada |
+| `JsonLlm` (`ports/llm.py`, T2.6) | `generate_json(model_role, system, prompt, schema, max_tokens, effort) -> LlmReply(text, usage)`; el paso valida `text` con su modelo Pydantic | Claude (Sonnet para generar, Haiku para validar), `adapters/llm/anthropic.py` | Cualquier modelo con salida estructurada |
 | `ObjectStorage` | `put`, `get`, `presign_get`, `presign_put_part`, `delete` | S3 (boto3) apuntando a MinIO o R2 | AWS S3 |
 | `SourceFetcher` | `fetch(url) -> object_key` | — (el MVP solo acepta subida directa) | YouTube, Zoom, Loom, Google Drive (P1) |
 | `DeliveryTarget` | `deliver(package) -> location` | ZIP en S3 + link compartible | Google Drive, Dropbox, carpeta compartida |

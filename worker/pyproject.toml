@@ -62,7 +62,7 @@ layers = [
     "content_engine.main | (content_engine.orchestrator) | (content_engine.bootstrap)",
     "content_engine.adapters",
     "content_engine.modules : content_engine.piece_types",
-    "(content_engine.ports)",
+    "content_engine.ports",
     "content_engine.shared",
 ]
 
