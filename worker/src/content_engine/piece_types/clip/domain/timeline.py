@@ -285,16 +285,20 @@ def segment_to_cut(segment: Segment, words: list[Word]) -> Cut:
     return Cut(start_ms=first.start_ms, end_ms=last.end_ms)
 
 
-def split_out_fillers(segment: Segment, words: list[Word]) -> list[Segment]:
+def split_out_fillers(
+    segment: Segment, words: list[Word], also_remove: frozenset[int] = frozenset()
+) -> list[Segment]:
     """Split a segment into the runs of words that are not fillers.
 
     Fillers are the words marked `is_disfluency` ("um", "uh"; docs/03 §3). Each run of
     one or more fillers is dropped and the words around it become separate segments
-    (docs/03 §5.1, step 2). Fillers at the edges are dropped too.
+    (docs/03 §5.1, step 2). Fillers at the edges are dropped too. The words in
+    `also_remove` are dropped the same way: the `extra_cuts` Claude decides.
 
     Args:
         segment: The word range to clean.
         words: The transcript words, indexed by position.
+        also_remove: Positions of other words to drop, such as a false start.
 
     Returns:
         The remaining segments in order. Empty if every word is a filler.
@@ -319,7 +323,7 @@ def split_out_fillers(segment: Segment, words: list[Word]) -> list[Segment]:
     start: int | None = None
 
     for k in range(segment.from_word, segment.to_word + 1):
-        if words[k].is_disfluency:
+        if words[k].is_disfluency or k in also_remove:
             if start is not None:
                 pieces.append(Segment(from_word=start, to_word=k - 1))
                 start = None
@@ -613,25 +617,91 @@ def build_timeline(
         >>> timeline.duration_ms
         4300
     """
-    without_fillers = split_out_fillers(segment=segment, words=words)
-    if not without_fillers:
-        raise ValueError(
-            f"words {segment.from_word} to {segment.to_word} are all fillers, nothing left to cut"
-        )
+    return build_timeline_from_segments(
+        words=words,
+        segments=[segment],
+        pause_max_ms=pause_max_ms,
+        j_cut_frames=j_cut_frames,
+        keep_pauses_after=keep_pauses_after,
+        fps=fps,
+    )
 
-    segments: list[Segment] = []
 
-    for part in without_fillers:
-        segments.extend(
-            split_at_long_pauses(
-                segment=part,
-                words=words,
-                pause_max_ms=pause_max_ms,
-                keep_pauses_after=keep_pauses_after,
+def build_timeline_from_segments(
+    words: list[Word],
+    segments: list[Segment],
+    also_remove: frozenset[int] = frozenset(),
+    pause_max_ms: int = 500,
+    j_cut_frames: tuple[int, int] = (3, 5),
+    keep_pauses_after: tuple[int, ...] = (),
+    fps: int = 30,
+) -> Timeline:
+    """Build the timeline of a clip from several word ranges, in the order they play.
+
+    The same steps as `build_timeline` (docs/03 §5.1), run on each segment in turn:
+    this is how Claude's `segments` become a clip, with a cold-open hook placed before
+    earlier words. The words in `also_remove` (Claude's `extra_cuts`) are dropped like
+    fillers. The J cut goes at every join, including the joins between segments.
+
+    Args:
+        words: The transcript words, indexed by position.
+        segments: The word ranges in play order.
+        also_remove: Positions of words dropped besides the fillers.
+        pause_max_ms: Longest silence kept, in milliseconds (`pacing.pause_max_ms`).
+        j_cut_frames: `(min, max)` frames of the J cut (`pacing.j_cut_frames`).
+        keep_pauses_after: Positions of words whose following silence is kept.
+        fps: Frame rate used to turn `j_cut_frames` into milliseconds.
+
+    Returns:
+        The audio cuts and the image cuts of the clip.
+
+    Raises:
+        ValueError: If there are no segments, if a segment ends past the last word, if
+            every word of a segment is removed, or if the last cut lasts no longer than
+            the J cut.
+
+    Example:
+        A cold open: words 4-5 play first (3940-5620 ms with margins), then words 0-2.
+        Word 2 is a filler and word 1 an extra cut, so only word 0 is left (0-620 ms).
+        The clip lasts 1680 + 620 = 2300 ms.
+
+        >>> words = [
+        ...     Word(i=k, text=f"word{k}", start_ms=k * 1000, end_ms=k * 1000 + 500,
+        ...          speaker="A", confidence=1.0, is_disfluency=k == 2)
+        ...     for k in range(6)
+        ... ]
+        >>> timeline = build_timeline_from_segments(
+        ...     words,
+        ...     [Segment(from_word=4, to_word=5), Segment(from_word=0, to_word=2)],
+        ...     also_remove=frozenset({1}),
+        ... )
+        >>> timeline.cuts
+        [Cut(start_ms=3940, end_ms=5620), Cut(start_ms=0, end_ms=620)]
+        >>> timeline.duration_ms
+        2300
+    """
+    if not segments:
+        raise ValueError("a clip needs at least one segment")
+
+    pieces: list[Segment] = []
+    for segment in segments:
+        kept = split_out_fillers(segment=segment, words=words, also_remove=also_remove)
+        if not kept:
+            raise ValueError(
+                f"words {segment.from_word} to {segment.to_word} are all fillers or cut, "
+                "nothing left to play"
             )
-        )
+        for part in kept:
+            pieces.extend(
+                split_at_long_pauses(
+                    segment=part,
+                    words=words,
+                    pause_max_ms=pause_max_ms,
+                    keep_pauses_after=keep_pauses_after,
+                )
+            )
 
-    cuts = [segment_to_padded_cut(segment=piece, words=words) for piece in segments]
+    cuts = [segment_to_padded_cut(segment=piece, words=words) for piece in pieces]
 
     min_frames, max_frames = j_cut_frames
     j_cut_ms = frames_to_ms(frames=(min_frames + max_frames) // 2, fps=fps)
