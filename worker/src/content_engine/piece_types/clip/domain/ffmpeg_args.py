@@ -2,7 +2,9 @@
 
 Two commands: one cuts a timeline into the mezzanine (docs/03 §5.2), the other crops
 the mezzanine along the camera path and scales it to the 1080x1920 clip (docs/03 §5.6),
-optionally burning an ASS captions file drawn in output pixels (docs/03 §5.4).
+optionally burning an ASS captions file drawn in output pixels (docs/03 §5.4). The
+compose also brings the mezzanine's audio to -14 LUFS with the fixed gain and peak
+limiter of `audio_filter` (`loudness.py`) and encodes it once, as AAC (docs/03 §5.6).
 Pure code: it only builds lists of strings; the media adapter runs FFmpeg. Cut times
 are milliseconds of the original video and FFmpeg receives them in seconds. Frame
 counts are frames of the mezzanine, which runs at a constant 30 fps, and crop windows
@@ -16,6 +18,7 @@ runs, so the compose can refuse an FFmpeg older than 9, which breaks the variabl
 import re
 
 from content_engine.piece_types.clip.domain.camera_path import CropKeyframe
+from content_engine.piece_types.clip.domain.loudness import AUDIO_RATE, audio_filter
 from content_engine.piece_types.clip.domain.sendcmd import CROP_FILTER
 from content_engine.piece_types.clip.domain.timeline import Cut, Timeline
 
@@ -350,6 +353,18 @@ Provisional: picked by the developer, not measured; T2.7 measures the time per c
 mezzanine uses `veryfast` too (docs/03 §5.2).
 """
 
+COMPOSE_AUDIO_BITRATE = "256k"
+"""AAC bitrate of the clip's audio (`-b:a`): 256 kbps.
+
+The AAC encode raises the true peak the limiter left: by 0.1 to 0.4 dB at 256 kbps and
+by 0.3 to 1.5 dB at 192 kbps, the mezzanine's bitrate (two runs on the test stretch with
+limiter ceilings from -1 to -3 dBTP: 7 on an audio-only file, 5 on the clip). With the
+-2 dBTP ceiling (`LIMITER_CEILING_DBTP`) the clip's peak goes from -2.00 to -1.91 dBTP
+at 256 kbps, under the -1 limit, and would reach -0.64 at 192 kbps. It costs
+(256 - 192) kbit/s x 60 s / 8 = 480 KB more per minute than 192 kbps. Chosen by Alex on
+30 nov 2026 (docs/03 §5.6).
+"""
+
 SCALE_FLAGS = "bicubic"
 """Scaler FFmpeg uses to enlarge each crop window to 1080x1920.
 
@@ -470,6 +485,7 @@ def build_compose_args(
     first: CropKeyframe,
     commands_file: str,
     output: str,
+    gain_db: float,
     fps: int = 30,
     captions_file: str | None = None,
     fonts_dir: str = CAPTION_FONTS_DIR,
@@ -478,9 +494,13 @@ def build_compose_args(
 
     The video goes through `compose_filter` and is encoded as H.264 High in yuv420p at
     `fps`, with `+faststart` so it can start playing before it is fully downloaded
-    (docs/03 §5.6), with `COMPOSE_PRESET` and `COMPOSE_CRF`. The audio is copied from
-    the mezzanine (AAC 48 kHz, docs/03 §5.2) without re-encoding; normalizing its
-    loudness comes in T2.5. `-y` overwrites `output` if it exists.
+    (docs/03 §5.6), with `COMPOSE_PRESET` and `COMPOSE_CRF`. The audio is the
+    mezzanine's, the only input, so nothing else can be mixed in (docs/03 §5.6). It goes
+    through `audio_filter` (fixed gain and peak limiter at -2 dBTP), in the same
+    `-filter_complex` as the video after a `;`, and is encoded once, as AAC at
+    `COMPOSE_AUDIO_BITRATE` (256 kbps) and `AUDIO_RATE` (48 kHz). The channels are the
+    mezzanine's: nothing forces stereo, so a mono mezzanine gives a mono clip (docs/03
+    §5.6); the test stretch's is stereo. `-y` overwrites `output` if it exists.
 
     Args:
         mezzanine: Path of the mezzanine, from `extract_clip`.
@@ -488,6 +508,8 @@ def build_compose_args(
         commands_file: Path of the `sendcmd` script, as FFmpeg reads it (see
             `compose_filter`).
         output: Path of the clip to write.
+        gain_db: Fixed gain for the audio, in dB, from `normalization_gain_db`. +14.44
+            on the test stretch.
         fps: Frame rate of the clip. 30 by default (docs/03 §5.6).
         captions_file: ASS file to burn, as a bare file name (see `compose_filter`).
             None adds no captions.
@@ -499,30 +521,37 @@ def build_compose_args(
         the `-filter_complex` graph.
 
     Example:
+        The test stretch, with its first window and its gain of +14.44 dB:
+
         >>> first = CropKeyframe(t_ms=0, x=820, y=0, w=608, h=1080)
-        >>> args = build_compose_args("mezzanine.mp4", first, "crop.cmd", "clip.mp4")
+        >>> args = build_compose_args("mezzanine.mp4", first, "crop.cmd", "clip.mp4", 14.44)
+        >>> args[4].split(";")[1].startswith("[0:a]volume=14.44dB,aresample=192000,")
+        True
         >>> args[:3], args[5:9]
-        (['-y', '-i', 'mezzanine.mp4'], ['-map', '[v]', '-map', '0:a'])
+        (['-y', '-i', 'mezzanine.mp4'], ['-map', '[v]', '-map', '[a]'])
         >>> args[9:17]
         ['-c:v', 'libx264', '-profile:v', 'high', '-preset', 'veryfast', '-crf', '18']
-        >>> args[17:]
-        ['-r', '30', '-c:a', 'copy', '-movflags', '+faststart', 'clip.mp4']
+        >>> args[17:25]
+        ['-r', '30', '-c:a', 'aac', '-b:a', '256k', '-ar', '48000']
+        >>> args[25:]
+        ['-movflags', '+faststart', 'clip.mp4']
     """
+    video = compose_filter(
+        first=first,
+        commands_file=commands_file,
+        captions_file=captions_file,
+        fonts_dir=fonts_dir,
+    )
     return [
         "-y",
         "-i",
         mezzanine,
         "-filter_complex",
-        compose_filter(
-            first=first,
-            commands_file=commands_file,
-            captions_file=captions_file,
-            fonts_dir=fonts_dir,
-        ),
+        f"{video};{audio_filter(gain_db)}",
         "-map",
         "[v]",
         "-map",
-        "0:a",
+        "[a]",
         "-c:v",
         "libx264",
         "-profile:v",
@@ -534,7 +563,11 @@ def build_compose_args(
         "-r",
         str(fps),
         "-c:a",
-        "copy",
+        "aac",
+        "-b:a",
+        COMPOSE_AUDIO_BITRATE,
+        "-ar",
+        str(AUDIO_RATE),
         "-movflags",
         "+faststart",
         output,

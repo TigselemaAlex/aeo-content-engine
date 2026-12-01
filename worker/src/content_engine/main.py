@@ -12,13 +12,19 @@ from typing import Annotated
 import typer
 from pydantic import TypeAdapter, ValidationError
 
-from content_engine.adapters.media.clip_probe import match_frames, probe_video
+from content_engine.adapters.media.clip_probe import (
+    compare_audio,
+    match_frames,
+    probe_loudness,
+    probe_video,
+)
 from content_engine.adapters.media.face_preview import save_face_preview
 from content_engine.adapters.media.ffmpeg import compose_clip, extract_audio, extract_clip
 from content_engine.adapters.media.libass import probe_captions
 from content_engine.adapters.media.mediapipe_faces import detect_faces
 from content_engine.adapters.transcription.assemblyai import transcribe
 from content_engine.config import Settings, get_settings
+from content_engine.piece_types.clip.domain.audio_checks import check_audio
 from content_engine.piece_types.clip.domain.camera_path import (
     CameraPath,
     camera_path,
@@ -35,6 +41,7 @@ from content_engine.piece_types.clip.domain.captions_ass import (
 )
 from content_engine.piece_types.clip.domain.faces import FaceBox, pick_main_face
 from content_engine.piece_types.clip.domain.ffmpeg_args import OUTPUT_H, OUTPUT_W
+from content_engine.piece_types.clip.domain.loudness import TARGET_LUFS
 from content_engine.piece_types.clip.domain.path_checks import check_path
 from content_engine.piece_types.clip.domain.timeline import (
     Segment,
@@ -326,14 +333,17 @@ def compose_command(
 
     Moves a crop window over MEZZANINE frame by frame, as CAMERA_PATH_FILE
     says, scales each window to 1080x1920 and writes the vertical clip to
-    --output: H.264 at 30 fps, with the audio of the mezzanine copied as
-    it is. With --captions it also burns the captions, with the fonts of
-    --fonts-dir, and stops before rendering if libass would use another
-    font or weight. Run it from worker/ so the default --fonts-dir is
-    found. Prints the number of frames.
+    --output: H.264 at 30 fps. First measures the loudness of the
+    mezzanine's audio and stops if it is silent; then applies the fixed
+    gain that takes it to -14 LUFS, with a peak limiter at -2 dBTP, and
+    encodes it as AAC at 256 kbps. With --captions it also burns the
+    captions, with the fonts of --fonts-dir, and stops before rendering if
+    libass would use another font or weight. Run it from worker/ so the
+    default --fonts-dir is found. Prints the number of frames, the
+    mezzanine's loudness and true peak, and the gain it applied.
     """
     path = CameraPath.model_validate_json(camera_path_file.read_text(encoding="utf8"))
-    compose_clip(
+    audio = compose_clip(
         mezzanine_path=mezzanine,
         keyframes=path.keyframes,
         output_path=output,
@@ -342,7 +352,9 @@ def compose_command(
     )
     print(
         f"Vertical clip saved to {output} ({len(path.keyframes)} frames at {OUTPUT_W}x{OUTPUT_H}"
-        f"{', with captions' if captions is not None else ''})"
+        f"{', with captions' if captions is not None else ''}; audio "
+        f"{audio.measured.integrated_lufs:.1f} LUFS, peak {audio.measured.true_peak_dbtp:.1f} "
+        f"dBTP, gain {audio.gain_db:+.1f} dB to {TARGET_LUFS:g} LUFS)"
     )
 
 
@@ -360,20 +372,25 @@ def verify_clip_command(
     ] = None,
     fonts_dir: Annotated[Path, typer.Option(help="Folder with the caption fonts")] = FONTS_DIR,
 ) -> None:
-    """Check that a vertical clip follows its camera path smoothly.
+    """Check that a vertical clip follows its camera path and has the right audio.
 
     Give it the same files and --from and --to used to make the clip.
     Checks the size (1080x1920), 30 fps, one frame per keyframe and audio
     within 1 frame of the video; that every frame shows its own crop
     window and each cut bridge lands on its cut; that the face is not cut
     more than 5 % per side (or evenly, when it does not fit); and that the
-    window has no jumps over 20 px per frame and no wobbles. With
-    --captions it draws the captions alone with libass and also checks the
-    font, the words, that each word turns white within half a frame of its
-    start, that the captions never overlap the face, and warns when they
-    leave the platform safe zone. The caption style is read from the ASS
-    file. Prints one line per check (10, or 15 with --captions) and exits
-    with code 1 if any fails; a warning does not.
+    window has no jumps over 20 px per frame and no wobbles. Checks the
+    audio too: -14 +/- 1 LUFS (with its loudness range, only reported), a
+    true peak of -1 dBTP or less, no shift over 1 ms against the
+    mezzanine's audio, and no 100 ms window more than 1 dB louder than the
+    mezzanine's plus the clip's gain (nothing added). An audio check with
+    nothing to measure fails with its reason; a clip without audio fails
+    all four. With --captions it draws the captions alone with libass and
+    also checks the font, the words, that each word turns white within
+    half a frame of its start, that the captions never overlap the face,
+    and warns when they leave the platform safe zone. The caption style is
+    read from the ASS file. Prints one line per check (14, or 19 with
+    --captions) and exits with code 1 if any fails; a warning does not.
     """
     path = CameraPath.model_validate_json(camera_path_file.read_text(encoding="utf8"))
     faces = TypeAdapter(list[FaceBox]).validate_json(faces_path.read_text(encoding="utf8"))
@@ -396,8 +413,9 @@ def verify_clip_command(
         else ([], [])
     )
 
+    info = probe_video(clip)
     checks = verify_clip(
-        info=probe_video(clip),
+        info=info,
         matches=match_frames(
             mezzanine,
             clip,
@@ -409,6 +427,12 @@ def verify_clip_command(
         ),
         cut_frames=cut_frames,
     )
+    if info.audio_duration_ms is None:
+        checks += check_audio(loudness=None, comparison=None)
+    else:
+        checks += check_audio(
+            loudness=probe_loudness(clip), comparison=compare_audio(mezzanine, clip)
+        )
     if captions is not None:
         checks += check_captions(
             ass_text=ass_text,

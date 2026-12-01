@@ -168,22 +168,42 @@ def test_build_compose_args_passes_the_captions_to_the_filter() -> None:
     first = CropKeyframe(t_ms=0, x=820, y=0, w=608, h=1080)
 
     args = build_compose_args(
-        "mezzanine.mp4", first, "crop.cmd", "clip.mp4", captions_file="captions.ass"
+        "mezzanine.mp4", first, "crop.cmd", "clip.mp4", gain_db=14.44, captions_file="captions.ass"
     )
 
     assert "ass=filename=captions.ass:fontsdir=fonts" in args[args.index("-filter_complex") + 1]
 
 
-def test_build_compose_args_keeps_the_mezzanine_audio() -> None:
+def test_build_compose_args_normalizes_and_encodes_the_mezzanine_audio() -> None:
     first = CropKeyframe(t_ms=0, x=820, y=0, w=608, h=1080)
 
-    args = build_compose_args("mezzanine.mp4", first, "crop.cmd", "clip.mp4")
+    args = build_compose_args("mezzanine.mp4", first, "crop.cmd", "clip.mp4", gain_db=14.44)
 
     assert args[:3] == ["-y", "-i", "mezzanine.mp4"]
-    assert args[args.index("-map") + 1 :][:3] == ["[v]", "-map", "0:a"]
-    assert args[args.index("-c:a") + 1] == "copy"
+    graph = args[args.index("-filter_complex") + 1]
+    assert graph.split(";")[1] == (
+        "[0:a]volume=14.44dB,aresample=192000,"
+        "alimiter=limit=0.794328:attack=5:release=50:level=false:latency=true,"
+        "aresample=48000,asetpts=N/SR/TB[a]"
+    )
+    assert args[args.index("-map") + 1 :][:3] == ["[v]", "-map", "[a]"]
+    audio = args[args.index("-c:a") :][:6]
+    assert audio == ["-c:a", "aac", "-b:a", "256k", "-ar", "48000"]
     assert args[args.index("-r") + 1] == "30"
     assert args[-1] == "clip.mp4"
+
+
+def test_build_compose_args_reads_only_the_mezzanine() -> None:
+    # Guidepost allows no sound effects: the compose has one input, so nothing else
+    # can be mixed into the clip's audio.
+    first = CropKeyframe(t_ms=0, x=820, y=0, w=608, h=1080)
+
+    args = build_compose_args(
+        "mezzanine.mp4", first, "crop.cmd", "clip.mp4", gain_db=14.44, captions_file="captions.ass"
+    )
+
+    assert args.count("-i") == 1
+    assert "amix" not in args[args.index("-filter_complex") + 1]
 
 
 @pytest.mark.parametrize(

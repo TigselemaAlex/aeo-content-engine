@@ -78,7 +78,7 @@ El trabajo guarda el resultado en `jobs.effective_spec` al crearse, junto con la
 
 ### 2.3 Áreas y parámetros
 
-La columna **Bloque** es el del requerimiento. Los valores por defecto salen de las reglas base de la agencia (short form).
+La columna **Bloque** es el del requerimiento. Los valores por defecto salen de las reglas base de la agencia (short form), salvo `true_peak_db` (−1 dBTP), que agrega esta tabla como estándar (T2.5).
 
 | Área (plantilla de la agencia) | Bloque | `params` que aplica la máquina | Base por defecto | Lo usa |
 | --- | --- | --- | --- | --- |
@@ -90,7 +90,7 @@ La columna **Bloque** es el del requerimiento. Los valores por defecto salen de 
 | `fonts_colors` | Marca | `font_asset_ids`, `palette` (nombre → HEX), `forbidden_fonts` | — | Subtítulos, hook, tarjeta final |
 | `logo` | Marca | `asset_id`, `position`, `width_pct`, `margin_pct`, `visibility` (`always`, `none`) | `none` hasta que el cliente lo defina | Composición |
 | `broll_assets` | Visual | `enabled`, `sources`, `darken_under_text` | apagado (P1) | — en el MVP |
-| `music_sound` | Audio | `music.enabled`, `music.asset_ids`, `music.volume_db`, `music.ducking`, `sfx.enabled`, `sfx.max_per_minute`, `sfx.asset_ids`, `loudness_lufs`, `true_peak_db` | música sí, −22 dB con ducking; sfx sí, máx 3/min; −14 LUFS, −1 dBTP | Audio |
+| `music_sound` | Audio | `music.enabled`, `music.asset_ids`, `music.volume_db`, `music.ducking`, `sfx.enabled`, `sfx.max_per_minute`, `sfx.asset_ids`, `loudness_lufs`, `true_peak_db` | música sí, −22 dB con ducking; sfx sí, máx 3/min; −14 LUFS, −1 dBTP (este último no viene de la agencia: lo agrega esta tabla como estándar) | Audio |
 | `graphics_transitions` | Visual | `transitions` (`cut`, `fade`, `zoom`), `forbidden_transitions`, `emojis` | `cut`, —, no | Composición |
 | `tone` | — | — (solo `rules`) | — | Claude |
 | `cta_end_screen` | Apertura y cierre | `intro_asset_id`, `outro_asset_id`, `end_card.enabled`, `end_card.template_asset_id`, `end_card.text`, `end_card.seconds`, `caption_cta` | sin intro (regla base: "no intro, no greeting"), tarjeta final no, `caption_cta` "Full video in the comments" | Composición, copy |
@@ -99,7 +99,7 @@ La columna **Bloque** es el del requerimiento. Los valores por defecto salen de 
 | `delivery` | — | — (solo `rules`) | — | Paquete |
 | `never_do` | Prohibido | lista con `check` | — | Todo |
 
-Ejemplo, Guidepost aplicado a este modelo: `music_sound.sfx.enabled = false` y `pacing.cut_bridge = "punch_in"` ("bridge cuts with subtle reframing"). En `captions` van Figtree, `text_color #FF7B2A` y `background.color #000000`, y desde la T2.4 (elegidos por Alex sobre el tramo de prueba) `size_px 72` en Bold, `highlight.mode word` con `highlight.color #FFFFFF`, `max_words_per_line 4`, `max_chars_per_line 22` y `uppercase false` (§5.4). En `fonts_colors.forbidden_fonts` va `["Phudu"]`. Con `avoid_face`, `position lower_third` se resuelve como "debajo de la cara", y `platform_safe_zone` solo avisa cuando la cara no deja lugar (§5.4, §5.7). En la Fase 0 el estilo de los subtítulos está fijo en `CaptionStyle` (`captions_ass.py`), que además usa valores que la tabla todavía no lista: `bold`, `box_padding_px` (18), `pop_from` (0,8), `pop_ms` (80) y `face_gap_px` (20). El Edit Spec lo alimenta desde la Fase 1; si esos valores pasan a ser parámetros del spec, se agregan a la fila `captions`. `logo`, `hook` y `export.resolution` quedan `to_confirm` y usan las reglas base.
+Ejemplo, Guidepost aplicado a este modelo: `music_sound.sfx.enabled = false` y `pacing.cut_bridge = "punch_in"` ("bridge cuts with subtle reframing"). En `captions` van Figtree, `text_color #FF7B2A` y `background.color #000000`, y desde la T2.4 (elegidos por Alex sobre el tramo de prueba) `size_px 72` en Bold, `highlight.mode word` con `highlight.color #FFFFFF`, `max_words_per_line 4`, `max_chars_per_line 22` y `uppercase false` (§5.4). En `fonts_colors.forbidden_fonts` va `["Phudu"]`. Con `avoid_face`, `position lower_third` se resuelve como "debajo de la cara", y `platform_safe_zone` solo avisa cuando la cara no deja lugar (§5.4, §5.7). En la Fase 0 el estilo de los subtítulos está fijo en `CaptionStyle` (`captions_ass.py`), que además usa valores que la tabla todavía no lista: `bold`, `box_padding_px` (18), `pop_from` (0,8), `pop_ms` (80) y `face_gap_px` (20). El Edit Spec lo alimenta desde la Fase 1; si esos valores pasan a ser parámetros del spec, se agregan a la fila `captions`. `logo`, `hook` y `export.resolution` quedan `to_confirm` y usan las reglas base. En `music_sound`, Guidepost no menciona música: en la Fase 0 el clip lleva solo la voz, a `loudness_lufs` −14 con `true_peak_db` −1 medido en el archivo final ya codificado (T2.5, §5.6). La agencia solo pide "−14 LUFS"; el −1 dBTP es el estándar que agrega esta tabla. El códec del audio sale de `export.audio_codec` (AAC), pero los 256 kbps están fijos en el código (`COMPOSE_AUDIO_BITRATE`) y no son un parámetro del spec.
 
 ### 2.4 Lo que el MVP no aplica aunque esté en el Edit Spec
 
@@ -289,8 +289,8 @@ No es la prioridad de la Fase 0, pero el diseño lo contempla. Con dos caras en 
 Un solo comando FFmpeg con `filter_complex`:
 
 - **Video:** intermedio → recorte que cambia en el tiempo con los keyframes de §5.3 → escala a 1080x1920 → subtítulos y hook (ASS) → logo → tarjeta final → intro y outro si existen.
-- **Audio:** voz normalizada a `loudness_lufs` (−14 LUFS, dos pasadas) + música en bucle a `volume_db` con *ducking* (baja cuando hay voz) + sfx en los puntos marcados, si están permitidos.
-- **Salida:** H.264 High, `yuv420p`, 30 fps, AAC 48 kHz, `+faststart`. Si supera `max_size_mb`, se recodifica a una tasa objetivo.
+- **Audio:** voz normalizada a `loudness_lufs` (−14 LUFS, en dos pasadas desde la T2.5: medir el intermedio y después aplicar una ganancia fija con limitador de picos; detalle en "Audio (T2.5)", debajo) + música en bucle a `volume_db` con *ducking* (baja cuando hay voz) + sfx en los puntos marcados, si están permitidos. Música y sfx todavía no existen: Guidepost no usa ninguno de los dos.
+- **Salida:** H.264 High, `yuv420p`, 30 fps, AAC a 48 kHz y 256 kbps con los canales del intermedio (estéreo en el tramo de prueba), `+faststart`. Si supera `max_size_mb`, se recodifica a una tasa objetivo.
 
 El recorte variable se hace con comandos de tiempo de FFmpeg (`sendcmd` sobre el filtro `crop`), **validado en la T2.3** (26 nov 2026) con FFmpeg 9.0.2. El plan B (PyAV) no hizo falta: el render reproduce el camino de cámara fotograma por fotograma, así que un temblor solo puede venir del camino, y PyAV dibujaría el mismo. Detalles que el resultado necesita:
 
@@ -298,8 +298,31 @@ El recorte variable se hace con comandos de tiempo de FFmpeg (`sendcmd` sobre el
 - **`crop=…:exact=1`.** Sin `exact`, en `yuv420p` `crop` redondea `x` e `y` impares hacia abajo y la cámara avanza de a 2 px.
 - **La ventana cambia de tamaño** (92 tamaños y 208 cambios en el tramo de prueba) y `scale=1080:1920` se reconfigura con cada tamaño de entrada, así la salida queda fija; `setsar=1` evita que una ventana que no es exactamente 9:16 deje píxeles no cuadrados. Se descartaron sin medir escalar el cuadro entero con un factor variable y recortar fijo (el mismo mecanismo de reconfiguración, con hasta el doble de píxeles por fotograma) y PyAV (más lento y más código).
 - **Escala bicubic.** En el tramo de prueba (33,5 s, recortar + escalar + codificar): bilinear 6,0 s, bicubic 6,7 s, lanczos 8,1 s, spline 17,3 s; el detalle conservado (la salida reducida de nuevo y comparada con el recorte) fue 43,8, 45,4, 44,5 y 44,4 dB. Bicubic y lanczos no se distinguen en la cara; bilinear se ve apenas más blando.
-- **Codificación provisional:** CRF 18, preset `veryfast` (elegidos sin medir; la T2.7 mide el tiempo por clip). El audio se copia del intermedio hasta la T2.5 (loudness).
+- **Codificación provisional:** CRF 18, preset `veryfast` (elegidos sin medir; la T2.7 mide el tiempo por clip).
 - **Subtítulos** (desde la T2.4): con `--captions`, el filtro `ass=filename=captions.ass:fontsdir=fonts` va al final de la cadena, después de `format=yuv420p`, en el mismo comando; así los subtítulos se dibujan a 1080x1920 y no se recortan ni se escalan. El ASS y las fuentes se copian a la carpeta temporal, por el mismo problema del `:` de `C:/`. Tramo de prueba: `compose` tarda 12,4 s con subtítulos (incluye el render chico que confirma la fuente) y 7,5 s sin ellos.
+
+**Audio (T2.5, 30 nov 2026).** El dominio (`loudness.py`) lee las mediciones y arma la cadena de filtros; el adaptador mide y codifica. Decidido por Alex sobre el tramo de prueba:
+
+1. **Primera pasada (medir):** antes del render, `compose` mide el audio del intermedio con `loudnorm=print_format=json`. Es el mismo audio que lleva el clip. Da −28,44 LUFS integrado, −10,16 dBTP de pico real y 5,4 LU de rango, y tarda 1,0 s. Si el intermedio está en silencio (≤ −70 LUFS, la compuerta absoluta de EBU R128), `compose` se detiene con `ValueError`; cuando exista el paso `clip.compose` tiene que ser `PermanentError`, porque repetirlo daría lo mismo.
+2. **Ganancia fija:** −14 − (−28,44) = +14,44 dB, igual para todo el clip. Con ella sola, el pico llegaría a −10,16 + 14,44 = +4,28 dBTP y se recortaría.
+3. **Segunda pasada (ajustar), con limitador de picos a −2 dBTP**, en el mismo comando que el video: `volume=14.44dB,aresample=192000,alimiter=limit=0.794328:attack=5:release=50:level=false:latency=true,aresample=48000,asetpts=N/SR/TB`. Medido con el pico de cada ventana de 10 ms, el limitador baja más de 0,5 dB en el 5,1 % de las ventanas, más de 3 dB en el 0,9 %, y como mucho 6,3 dB: solo consonantes y golpes. Con el nivel medio (RMS) de cada ventana salen 5,1 %, 0,8 % y 5,7 dB. Cada parte de la cadena tiene un motivo:
+   - **192 kHz** (4 × 48 kHz): así el limitador ve los picos entre muestras. Limitando a 48 kHz, el pico final quedó en +0,4, +0,1 y −0,8 dBTP con techos de −1, −1,5 y −2 (con techo −2, −0,5 en otra corrida): siempre por encima de −1.
+   - **Techo −2 dBTP**, 1 dB por debajo del límite, porque el AAC sube el pico al comprimir: entre 0,1 y 0,4 dB a 256 kbps y entre 0,3 y 1,5 dB a 192 kbps. Medido en dos corridas sobre el tramo de prueba, con techos de −1 a −3: 7 techos en un archivo de solo audio y 5 en el clip. En el clip, con techo −2, el pico pasa de −2,00 a −1,91 a 256 kbps y llegaría a −0,64 a 192 kbps.
+   - **`attack=5:release=50`** (en milisegundos: llega a bajar el pico en 5 ms y suelta en 50 ms) son los valores por defecto de FFmpeg y no se compararon con otros. **`level=false`** apaga el ajuste automático del filtro, que si no subiría la salida hasta el techo. **`latency=true`** compensa la anticipación del limitador: sin él, el audio sale 5 ms tarde.
+   - **`asetpts=N/SR/TB`** renumera las marcas de tiempo contando muestras. En el tramo de prueba, el limitador dejaba un hueco de 240 muestras a los 0,7 s, y el archivo declaraba 5 ms más de audio (33 481 ms) aunque las muestras eran las mismas.
+4. **Salida:** AAC a 48 kHz y 256 kbps, codificado una sola vez. Respecto de 192 kbps son ~480 KB más por minuto. Los canales son los del intermedio: el código no fuerza estéreo (`-ac 2`), y un intermedio mono daría un clip mono.
+
+Resultado en `verify-clip`: −14,5 LUFS (el limitador le quita 0,5 LU a la ganancia), −1,9 dBTP y rango de 4,9 LU (5,8 en el intermedio). Las 1 606 872 muestras del intermedio llegan todas y alineadas (corrimiento de 0,00 ms). `compose` con subtítulos y audio tarda 13,7 s (§9).
+
+Se descartaron, medidos sobre el tramo:
+
+- La ganancia fija sin limitador hasta donde lo permite el pico: +9,2 dB, y el clip queda en −19,2 LUFS.
+- `loudnorm` en modo dinámico: −14,5 LUFS con techo −2, pero la ganancia se mueve entre +11 y +15,8 dB, así que sube las frases suaves y baja las fuertes.
+- `loudnorm` en modo lineal, que no sirve aquí: cuando la ganancia no cabe bajo el pico, pasa solo a dinámico.
+
+**Límite conocido:** si los picos cargan buena parte del volumen (aplausos, golpes, música fuerte), el limitador se lleva el volumen con ellos y el clip queda por debajo de −15 LUFS. Con un audio sintético de clics de 5 ms quedó en −17,7 LUFS, y `verify-clip` lo marca. Tampoco hay tope de ganancia: en una grabación muy baja, la ganancia sube también el ruido de fondo (§11).
+
+**Sin música ni efectos de sonido.** Guidepost pide "No sound effects at all" y no menciona música ("not cinematic, not overloaded"). La T2.5 no incluye música: el clip lleva solo la voz, y la música en bucle con *ducking* de las reglas base se agrega cuando un cliente la pida. `compose` tiene una sola entrada, el intermedio (lo comprueba una prueba unitaria), y `verify-clip` mide que no se agregó nada (§5.7).
 
 **Versión mínima: FFmpeg 9.** Con el FFmpeg 6.1.1 de Ubuntu 24.04, `crop` se cae (*segmentation fault*) o se cuelga cuando cambia de tamaño a mitad del video; mover la ventana sin cambiar su tamaño sí funciona (medido en el CI el 26 nov 2026). Las versiones 7 y 8 no se probaron: 9 es la más vieja que se vio funcionar, no un límite demostrado. El CI descarga una compilación fija de FFmpeg 9.0.2 con su sha256, y `compose_clip` falla con un mensaje claro si encuentra una versión menor en vez de colgarse. Una prueba de integración (`worker/tests/integration/test_compose_render.py`) renderiza un video sintético de FFmpeg y falla si se quita `exact=1` o si los comandos usan `t_ms`.
 
@@ -310,7 +333,7 @@ Desde la T2.3 el comando de desarrollo `verify-clip` mide el clip contra su cami
 | Comprobación | Límite | Tramo de prueba |
 | --- | --- | --- |
 | Tamaño, fps y fotogramas | 1080x1920, 30 fps, uno por keyframe | 1080x1920, 30, 1004 |
-| Sincronía | duración de imagen y audio a ≤ 1 fotograma (33,3 ms) | 9,3 ms |
+| Sincronía | duración de imagen y audio a ≤ 1 fotograma (33,3 ms) | 9,8 ms (9,3 hasta la T2.5: el intermedio declara 33 476,0 ms de audio, 24 muestras menos de las 1 606 872 que tiene; el clip, que desde la T2.5 recodifica el audio, declara las 1 606 872, 33 476,5 ms) |
 | Cada fotograma en su ventana | 0 fotogramas que se parezcan más a la ventana de un vecino (por más de 0,5 dB) | 0 |
 | Parecido con su ventana | ≥ 35 dB en el peor fotograma | 43,9 dB |
 | Puentes en su corte | todos en su fotograma | 9/9 |
@@ -318,9 +341,35 @@ Desde la T2.3 el comando de desarrollo `verify-clip` mide el clip contra su cami
 | Saltos fuera de los cortes | ≤ 20 px por fotograma (600 px/s). También falla el salto de un empuje legítimo (la cara se movió más rápido que la cámara, §5.3): el clip tiene un movimiento brusco y alguien debe verlo (decidido el 26 nov 2026) | 0 (máx. 17 px) |
 | Vaivenes | 0 idas y vueltas a → b → a | 0 |
 
-La primera fila son tres comprobaciones (tamaño, fps y fotogramas): 10 en total. Para el parecido, cada fotograma de la salida se reduce al tamaño de su ventana y se compara (PSNR en gris) con el intermedio recortado en su keyframe y en los de sus vecinos.
+La primera fila son tres comprobaciones (tamaño, fps y fotogramas): 10 en total, 14 con las de audio de la T2.5 (abajo). Para el parecido, cada fotograma de la salida se reduce al tamaño de su ventana y se compara (PSNR en gris) con el intermedio recortado en su keyframe y en los de sus vecinos.
 
-Con `--captions` (T2.4, aprobadas por Alex el 26 nov 2026) se suman 5, **15 en total**. El estilo (fuente, colores) se lee del propio ASS, no de valores por defecto, y lo esperado sale de la transcripción y del timeline, no del código que escribió los subtítulos. Se miden sobre lo que dibuja libass: FFmpeg dibuja el ASS solo, sobre un cuadro transparente de 1080x1920, y el filtro `bbox` da en cada fotograma la caja de todo lo dibujado (canal alfa) y la de la palabra resaltada (el canal de color donde el resaltado se separa del texto y la caja: azul, umbral (255 + 42) ÷ 2 = 148 para blanco sobre #FF7B2A). Ese render tarda entre 5 y 9 s en el tramo de prueba (4,95 s y 8,8 s en dos corridas del 26 nov 2026). Dos valores los eligió el desarrollador sin compararlos con otros: la tolerancia de 2 % del ancho para contar un cambio de palabra (el pop mueve el resaltado de 3,9 % a 3,7 % del ancho; pasar de "And" a "if" lo mueve a 28,8 %) y los 2 px de margen de la máscara (cubren el borrón del escalado; 0 y 1 px no se probaron).
+**Audio (T2.5, aprobadas por Alex el 30 nov 2026).** Se suman siempre 4 comprobaciones: **14 en total**.
+
+El volumen y el pico se miden con el filtro `ebur128` de FFmpeg, un medidor distinto del `loudnorm` que usa `compose` en su primera pasada (§5.6). Sobre el intermedio, los dos dan −28,4 LUFS y −10,2 dBTP. El rango difiere (5,8 LU con `ebur128`, 5,4 con `loudnorm`) porque cada uno lo calcula a su manera.
+
+El corrimiento y "nada agregado" comparan el audio del clip con el del intermedio, decodificados los dos en mono a 48 kHz. Cada muestra se ubica en su hora (`aresample=async=1:first_pts=0`, que rellena con silencio si una pista empieza tarde): las muestras sueltas pierden las marcas de tiempo, y un audio atrasado solo en ellas, como el que puede dejar `asetpts`, se alinearía con el intermedio. Con el audio del clip atrasado 100 ms solo en sus marcas de tiempo, la comparación mide 21,33 ms sin ubicar las muestras (ruido del AAC, no el atraso) y 100,00 ms ubicándolas.
+
+| Comprobación | Límite | Tramo de prueba |
+| --- | --- | --- |
+| Volumen | −14 ± 1 LUFS integrado (`loudness_lufs`). El rango (LRA) se muestra al lado, sin límite: ni la agencia ni Guidepost lo piden | −14,5 LUFS; rango 4,9 LU |
+| Pico real | ≤ −1 dBTP en el archivo final, ya codificado (`true_peak_db`). Se lee la sección `True peak:` del medidor, no la del pico de muestra | −1,9 dBTP |
+| Corrimiento | ≤ 1 ms entre el audio del clip y el del intermedio, medido por correlación cruzada (busca hasta ±1 s). La sincronía por duraciones no ve un audio corrido que dura lo mismo | 0,00 ms |
+| Nada agregado | ninguna ventana de 100 ms del clip a más de +1 dB por encima de lo esperado, intermedio + ganancia. La ganancia se estima del audio (mediana de la diferencia en las ventanas con sonido en las dos pistas); no es la que usó `compose`. El limitador solo baja el nivel, así que lo único que puede subirlo es un sonido agregado. Lo esperado y el clip cuentan como −70 dBFS si están por debajo (silencio: la compuerta absoluta de EBU R128), así que un silencio en las dos pistas da 0 con cualquier ganancia, también negativa (una grabación fuerte que se baja). Pasado el final del intermedio, lo esperado es silencio. También falla si la ganancia cambia en el tiempo, como con un normalizador dinámico. Es la comprobación `auto` de "Efectos de sonido" de `never_do` (§2.2) | +0,03 dB; ganancia +14,4 dB; el limitador baja hasta −4,1 dB el nivel medio de una ventana de 100 ms (el pico de una ventana de 10 ms baja hasta 6,3 dB, §5.6) |
+
+Una comprobación sin nada que medir falla con su motivo; nunca pasa ni detiene `verify-clip`. Un clip sin pista de audio da las 4 en "no audio", y uno en silencio digital (≤ −70 LUFS) da volumen y pico en "silent audio": `ebur128` lee su pico como −inf, que sin esto pasaría el límite de −1 dBTP. El corrimiento falla con "no audible audio to align" si una pista está vacía o en silencio digital, y "nada agregado" con "no audible audio to compare" si ninguna ventana tiene sonido en las dos pistas.
+
+El desarrollador eligió cuatro valores sin probar cuál detecta mejor:
+
+- **1 ms de corrimiento:** atrapa los 5 ms de un limitador que no compensa su retardo.
+- **±1 s de búsqueda del corrimiento:** un corrimiento mayor se informa como otro menor, que igual falla.
+- **Ventanas de 100 ms:** solo se compararon sobre audio limpio, donde lo que importa es no dar falsos avisos. Con 50 ms, el audio limpio llegó a +0,21 dB; con 400 ms, a +0,14; con 100 ms, a +0,05 en la prueba de solo audio y +0,03 en el clip.
+- **+1 dB:** el audio limpio da +0,03 a +0,05 dB. Un tono de 220 Hz agregado de punta a punta, como música de fondo, da +8,9 dB con un nivel medio (RMS) de −30 dBFS en el archivo de solo audio del tramo y +6,43 con un pico de −30 dBFS en el clip.
+
+**Límite:** el audio se pasa a mono para compararlo, así que un sonido agregado en contrafase exacta entre los dos canales se anula y no se ve. Es poco probable.
+
+La prueba de integración (`test_audio_render.py`) hace fallar cada comprobación con su caso: un tono de 0,3 s en una pausa, una música de fondo, el audio corrido 5 ms y el audio atrasado 100 ms solo en sus marcas de tiempo. Las 4 comprobaciones suman 0,8 s a `verify-clip`: 0,2 s de `ebur128` y 0,6 s de la comparación.
+
+Con `--captions` (T2.4, aprobadas por Alex el 26 nov 2026) se suman 5, **19 en total** (15 hasta la T2.5). El estilo (fuente, colores) se lee del propio ASS, no de valores por defecto, y lo esperado sale de la transcripción y del timeline, no del código que escribió los subtítulos. Se miden sobre lo que dibuja libass: FFmpeg dibuja el ASS solo, sobre un cuadro transparente de 1080x1920, y el filtro `bbox` da en cada fotograma la caja de todo lo dibujado (canal alfa) y la de la palabra resaltada (el canal de color donde el resaltado se separa del texto y la caja: azul, umbral (255 + 42) ÷ 2 = 148 para blanco sobre #FF7B2A). Ese render tarda entre 5 y 9 s en el tramo de prueba (4,95 s y 8,8 s en dos corridas del 26 nov 2026). Dos valores los eligió el desarrollador sin compararlos con otros: la tolerancia de 2 % del ancho para contar un cambio de palabra (el pop mueve el resaltado de 3,9 % a 3,7 % del ancho; pasar de "And" a "if" lo mueve a 28,8 %) y los 2 px de margen de la máscara (cubren el borrón del escalado; 0 y 1 px no se probaron).
 
 | Comprobación | Límite | Tramo de prueba |
 | --- | --- | --- |
@@ -330,11 +379,10 @@ Con `--captions` (T2.4, aprobadas por Alex el 26 nov 2026) se suman 5, **15 en t
 | Cara | 0 fotogramas en que la caja de los subtítulos se superponga a la de la cara | 0; lo más cerca, 19 px |
 | Zona segura | caja dentro de la zona orgánica (§5.4). **Solo avisa**: no hace fallar `verify-clip` | Aviso: 1002 fotogramas, borde más bajo 1809 px |
 
-Con subtítulos, el parecido de cada fotograma con su ventana deja afuera la caja de subtítulos medida en ese fotograma (más 2 px de margen), porque el intermedio no los tiene: sin eso el peor parecido caía a 20,1 dB y los puentes a 0/9; con la máscara, 43,8 dB y 9/9. `verify-clip` con subtítulos tarda ~52 s en el tramo de prueba (~44 s sin ellos, medidos el mismo día): de los ~8 s de más, ~5 s son el render de libass y el resto, la comparación con máscara. Además:
+Con subtítulos, el parecido de cada fotograma con su ventana deja afuera la caja de subtítulos medida en ese fotograma (más 2 px de margen), porque el intermedio no los tiene: sin eso el peor parecido caía a 20,1 dB y los puentes a 0/9; con la máscara, 43,8 dB y 9/9. `verify-clip` con subtítulos tarda ~52 s en el tramo de prueba (~44 s sin ellos, medidos el mismo día): de los ~8 s de más, ~5 s son el render de libass y el resto, la comparación con máscara. Con el audio (T2.5), 51,1 s con subtítulos. Además, cuando exista el paso `clip.verify`:
 
 - `ffprobe`: resolución, fps, códecs, duración dentro del rango, audio presente.
 - Decodificación completa sin errores y detección de cuadros congelados.
-- Loudness medido (−14 LUFS ± 1).
 - Detección de silencios largos que no estén en `keep_pauses`.
 - Genera una vista previa liviana (540x960) para revisar en el celular (RNF-07) y una imagen de portada.
 
@@ -374,7 +422,7 @@ La agencia ya tiene un checklist antes de enviar (Pass 1 del editor y Pass 2 del
 | Hook en los primeros 3 s | Validación del JSON | auto |
 | Ritmo: sin silencios largos ni planos estáticos largos | Detección de silencios + intervalo entre cambios de encuadre ≤ `max_static_s` | auto |
 | Se cumple cada regla del change log | Haiku compara las reglas en texto con el resumen del plan de render | llm |
-| No aparece nada de "Never do" | Según `check` de cada regla | auto / llm / manual |
+| No aparece nada de "Never do" | Según `check` de cada regla. "Efectos de sonido" (`auto`): nada agregado al audio del intermedio, medido por ventanas (§5.7) | auto / llm / manual |
 | Verlo en el celular, compararlo con la referencia, "¿lo publicaría hoy?" | El operador en la pantalla de revisión | manual |
 
 El resultado va a `piece_versions.validation` con la lista de problemas. Las reglas `manual` aparecen como una lista de verificación en la tarjeta del clip.
@@ -414,7 +462,7 @@ El archivo de comandos de `sendcmd` no se guarda aquí: lo escribe el adaptador 
 | verify | 10–15 s |
 | **Total** | **~2–3 min por clip**; 6 clips con 3 en paralelo ≈ 5–8 min |
 
-Se mide en la Fase 0. Medido en la T2.3 sobre el tramo de prueba (33,5 s): `compose` solo con recorte, escala y codificación, ~7 s; `verify-clip`, que compara cada fotograma con su ventana, ~24 s, por encima de la fila verify (revisar en la T2.7 si en producción se compara una muestra de fotogramas). Medido en la T2.4 sobre el mismo tramo: armar el ASS (`captions`), menos de 1 s; `compose` con subtítulos, 12,4 s (7,5 s sin ellos, medido el mismo día); `verify-clip` con subtítulos, ~52 s (~44 s sin ellos el mismo día; de los ~8 s de más, ~5 s son el render de libass que mide los subtítulos y el resto, la comparación de fotogramas con máscara). El resto lo mide la T2.7.
+Se mide en la Fase 0. Medido en la T2.3 sobre el tramo de prueba (33,5 s): `compose` solo con recorte, escala y codificación, ~7 s; `verify-clip`, que compara cada fotograma con su ventana, ~24 s, por encima de la fila verify (revisar en la T2.7 si en producción se compara una muestra de fotogramas). Medido en la T2.4 sobre el mismo tramo: armar el ASS (`captions`), menos de 1 s; `compose` con subtítulos, 12,4 s (7,5 s sin ellos, medido el mismo día); `verify-clip` con subtítulos, ~52 s (~44 s sin ellos el mismo día; de los ~8 s de más, ~5 s son el render de libass que mide los subtítulos y el resto, la comparación de fotogramas con máscara). Medido en la T2.5 (30 nov 2026), mismo tramo: la primera pasada del loudness (`loudnorm` sobre el intermedio), 1,0 s; `compose` con subtítulos y audio normalizado, 13,7 s (12,4 s en la T2.4, medido otro día); `verify-clip` con subtítulos y audio, 51,1 s, de los que 0,8 s son las comprobaciones de audio. El resto lo mide la T2.7.
 
 ---
 
@@ -430,9 +478,9 @@ Se mide en la Fase 0. Medido en la T2.3 sobre el tramo de prueba (33,5 s): `comp
 | --- | --- | --- |
 | 1 | Timeline con muletillas, pausas y J cuts | Ningún corte se come una sílaba; los cortes no se notan al escucharlos |
 | 2 | Encuadre 16:9 → 9:16 con MediaPipe | La cara siempre completa; sin temblores; movimiento casi imperceptible en plano fijo |
-| 3 | Zooms y puentes de corte con recorte variable (`sendcmd`) | Movimiento fluido; si no, se prueba el plan B (PyAV). **Cumplido en la T2.3 con `sendcmd`** (`verify-clip` 10 de 10, §5.6–5.7) |
+| 3 | Zooms y puentes de corte con recorte variable (`sendcmd`) | Movimiento fluido; si no, se prueba el plan B (PyAV). **Cumplido en la T2.3 con `sendcmd`** (`verify-clip` 10 de 10, las comprobaciones de entonces; 14 desde la T2.5, §5.6–5.7) |
 | 4 | Subtítulos ASS en Figtree, naranja sobre negro, resaltado por palabra | Sincronía a simple vista; nunca sobre la cara. **Cumplido en la T2.4**: Alex aprobó el video, y medido, 78 palabras a ≤ 16,7 ms y 0 fotogramas sobre la cara (§5.4, §5.7) |
-| 5 | Audio a −14 LUFS, sin sfx (Guidepost) | Medido con FFmpeg |
+| 5 | Audio a −14 LUFS, sin sfx (Guidepost) | Medido con FFmpeg. **Cumplido en la T2.5**: −14,5 LUFS, −1,9 dBTP, corrimiento 0,00 ms y nada agregado (+0,03 dB), medidos con `verify-clip` (§5.6–5.7) |
 | 6 | JSON de decisiones con Claude sobre 3 momentos reales | JSON válido sin intervención; hook dentro de 3 s; duración en rango |
 | 7 | Tiempo por clip | ≤ 3 min en la máquina del desarrollador |
 
@@ -445,12 +493,13 @@ Se mide en la Fase 0. Medido en la T2.3 sobre el tramo de prueba (33,5 s): `comp
 | Riesgo | Impacto | Mitigación |
 | --- | --- | --- |
 | Clientes como Guidepost dependen de gráficos animados (fuera de alcance) | Para ellos el revisor de video no se podrá apagar y no llegarán a la meta de 90 % de clips sin editor | Avisar a la agencia ahora; medir la meta solo en clientes sin esa regla |
-| Recorte variable con `sendcmd` no fluido | Zooms y encuadre bruscos | **Cerrado en la T2.3:** `verify-clip` 10 de 10, 0 de 1004 fotogramas fuera de su ventana; PyAV descartado (§5.6). La prueba de integración avisa si otra versión de FFmpeg rompe el recorte |
+| Recorte variable con `sendcmd` no fluido | Zooms y encuadre bruscos | **Cerrado en la T2.3:** `verify-clip` 10 de 10 (las comprobaciones de entonces; 14 desde la T2.5), 0 de 1004 fotogramas fuera de su ventana; PyAV descartado (§5.6). La prueba de integración avisa si otra versión de FFmpeg rompe el recorte |
 | "Cambio visual cada 2–3 s" con una sola cámara se vuelve repetitivo | Clips monótonos | Alternar puentes de corte y zooms; ajustar con la muestra aprobada |
 | Edit Specs con muchos campos "[To confirm]" | El resultado no coincide con lo que el cliente espera | Usar reglas base y mostrar los pendientes en la ficha del cliente |
 | Nombres de marca mal transcritos | Subtítulos con errores | Glosario del cliente a AssemblyAI + revisión con Haiku |
 | Grabación en primer plano: la cara llena el clip vertical | Los subtítulos, debajo de la cara, caen en la zona de botones de TikTok y Reels (tramo de prueba: borde más bajo 1809 px de 1920) | `verify-clip` lo avisa (§5.7). Revisar con el encuadre real de Kyle; si se repite, pedir un plano más abierto en la guía de grabación o decidir otra posición |
 | Dos personas o varias cámaras | Encuadre incorrecto | Fuera de la prioridad de la Fase 0; §5.5 para el mismo plano |
+| Audio cuyos picos cargan el volumen (aplausos, golpes, música fuerte) o una grabación muy baja | El limitador se lleva el volumen con los picos y el clip queda por debajo de −15 LUFS (sintético: −17,7); sin tope de ganancia, una grabación muy baja sube también su ruido de fondo | `verify-clip` falla en el volumen (§5.7). Si pasa con videos reales: medir el clip después del limitador y compensar, o fijar un tope de ganancia (§5.6). Definir en el probe (`01` §4.2, paso 2, que ya pide confirmación si el audio es muy bajo) el umbral de "audio muy bajo" en LUFS, en relación con la ganancia de §5.6 |
 
 ---
 

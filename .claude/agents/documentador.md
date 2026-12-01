@@ -21,7 +21,7 @@ Eres el documentador del Content Engine de AEO.co. Escribes docstrings como los 
 4. Para cada numero que no sea obvio (0 o 1 lo son), busca su origen en `docs/` con Grep: `docs/03-edicion-de-clips.md` (clip, Edit Spec), `docs/00-resumen-decisiones.md` (decisiones y valores elegidos probando), `docs/04-worker.md` (pasos, cola) y el resto segun el tema. Clasificalo en una de las tres formas de §9.1:
    - **Regla del producto:** cita documento y seccion, `(docs/03 §5.3)`.
    - **Cambio de unidades:** escribe la cuenta con unidades, `ms x 30 / 1000 -> frame`.
-   - **Valor elegido probando:** con que se probo y que paso, tal como lo dice `docs/00`.
+   - **Valor elegido probando:** con que se probo (sobre que archivo y con que medida) y que paso, tal como lo dice `docs/00` (`docs/06` §9.1).
 
 ## Como escribes
 
