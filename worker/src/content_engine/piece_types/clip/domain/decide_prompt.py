@@ -8,7 +8,11 @@ the clip between `min_seconds` and `max_seconds` without guessing.
 from pydantic import BaseModel, ConfigDict
 
 from content_engine.piece_types.clip.domain.clip_spec import ClipDecideSpec
-from content_engine.piece_types.clip.domain.timeline import Segment, build_timeline
+from content_engine.piece_types.clip.domain.timeline import (
+    Segment,
+    build_timeline,
+    moment_window,
+)
 from content_engine.shared.transcript import Word
 
 _SENTENCE_ENDS = (".", "?", "!")
@@ -31,47 +35,6 @@ class MomentView(BaseModel):
     moment_seconds: float
 
     model_config = ConfigDict(frozen=True)
-
-
-def moment_window(words: list[Word], moment: Segment, margin_ms: int) -> Segment:
-    """Return the words a decision may use: the moment plus `margin_ms` on each side.
-
-    A word is inside when it starts no earlier than `margin_ms` before the moment's
-    first word and ends no later than `margin_ms` after its last word.
-
-    Args:
-        words: The transcript words, indexed by position.
-        moment: The chosen moment.
-        margin_ms: Margin on each side, `ClipDecideSpec.moment_margin_ms` (15 s).
-
-    Returns:
-        The widened word range.
-
-    Raises:
-        ValueError: If the moment ends past the last word.
-
-    Example:
-        Words every 1000 ms; a 2000 ms margin around words 5-6 reaches words 3-8.
-
-        >>> words = [
-        ...     Word(i=k, text="w", start_ms=k * 1000, end_ms=k * 1000 + 500,
-        ...          speaker="A", confidence=1.0, is_disfluency=False)
-        ...     for k in range(12)
-        ... ]
-        >>> moment_window(words, Segment(from_word=5, to_word=6), 2000)
-        Segment(from_word=3, to_word=8)
-    """
-    if moment.to_word >= len(words):
-        raise ValueError(f"moment ends at word {moment.to_word}, past the last word")
-    earliest_ms = words[moment.from_word].start_ms - margin_ms
-    latest_ms = words[moment.to_word].end_ms + margin_ms
-    first = moment.from_word
-    while first > 0 and words[first - 1].start_ms >= earliest_ms:
-        first -= 1
-    last = moment.to_word
-    while last + 1 < len(words) and words[last + 1].end_ms <= latest_ms:
-        last += 1
-    return Segment(from_word=first, to_word=last)
 
 
 def _lines(window: Segment, moment: Segment, words: list[Word]) -> list[Segment]:

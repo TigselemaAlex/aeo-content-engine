@@ -6,11 +6,11 @@ import pytest
 
 from content_engine.piece_types.clip.domain.clip_spec import ClipDecideSpec
 from content_engine.piece_types.clip.domain.timeline import Segment
-from content_engine.piece_types.clip.steps.decide import decide_clip
+from content_engine.piece_types.clip.steps.decide import DecisionRejected, decide_clip
 from content_engine.ports.llm import Effort, LlmReply, LlmUsage, ModelRole
 from content_engine.shared.errors import PermanentError
 from content_engine.shared.prompt import PromptTemplate
-from tests.unit.test_decision_rules import WORDS, decision
+from tests.unit.clip_decision_data import WORDS, decision
 
 PROMPTS = Path(__file__).parents[2] / "prompts"
 TEMPLATE = PromptTemplate.parse((PROMPTS / "clip_decide.md.j2").read_text(encoding="utf8"))
@@ -79,10 +79,31 @@ def test_answer_with_the_wrong_shape_is_repaired() -> None:
     assert "`story`: Field required" in llm.prompts[1]
 
 
-def test_second_failure_is_permanent_and_lists_the_rules() -> None:
+def test_second_failure_is_permanent_and_keeps_the_usage() -> None:
     bad = decision(end_cta_text="Subscribe now").model_dump_json()
-    with pytest.raises(PermanentError, match="still breaks the rules after the repair"):
+    with pytest.raises(DecisionRejected, match="still breaks the rules after the repair") as raised:
         run([bad, bad])
+    assert isinstance(raised.value, PermanentError)
+    assert len(raised.value.usage) == 2
+    assert raised.value.errors == [
+        "`end_cta_text` must be copied from the approved list: 'Full video in the comments'."
+    ]
+
+
+def test_moment_past_the_transcript_fails_before_calling_claude() -> None:
+    llm = FakeLlm([])
+    with pytest.raises(PermanentError, match="ends past the last word"):
+        decide_clip(llm, TEMPLATE, "system", WORDS, Segment(from_word=90, to_word=100), SPEC)
+    assert llm.prompts == []
+
+
+def test_prompt_with_another_schema_is_rejected() -> None:
+    header = TEMPLATE.header.model_copy(update={"output_schema": "PostOutput"})
+    template = TEMPLATE.model_copy(update={"header": header})
+    llm = FakeLlm([])
+    with pytest.raises(PermanentError, match="answers with PostOutput, not EditDecision"):
+        decide_clip(llm, template, "system", WORDS, MOMENT, SPEC)
+    assert llm.prompts == []
 
 
 def test_prompt_shows_the_moment_and_the_limits() -> None:

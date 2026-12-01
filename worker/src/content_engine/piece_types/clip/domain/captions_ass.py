@@ -336,7 +336,7 @@ def words_in_clip(words: list[Word], timeline: Timeline) -> list[ClipWord]:
     for word in words:
         if word.is_disfluency or not caption_text(word.text):
             continue
-        start, end = timeline.locate(word.start_ms), timeline.locate(word.end_ms)
+        start, end = timeline.locate(word.start_ms), timeline.locate(word.end_ms, edge="end")
         if start is None or end is None or start[0] != end[0]:
             continue
         kept.append(

@@ -78,7 +78,8 @@ class Hook(BaseModel):
 
     text: str = Field(
         description=(
-            "On-screen hook, 8 words at most. Only facts, figures and names said in the moment."
+            "On-screen hook, within the word limit the task gives. Only facts, figures and "
+            "names said in the moment."
         )
     )
     keywords: list[str] = Field(

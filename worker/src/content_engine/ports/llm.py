@@ -3,22 +3,21 @@
 The steps only see these types, never the provider's response (CLAUDE.md, "Límites").
 """
 
-from typing import Any, Literal, Protocol
+from typing import Any, Protocol
 
 from pydantic import BaseModel, ConfigDict, Field
 
-ModelRole = Literal["generate", "validate"]
-"""Which model a prompt uses: `generate` (Sonnet) or `validate` (Haiku), docs/00 "IA de texto"."""
+from content_engine.shared.prompt import Effort, ModelRole
 
-Effort = Literal["low", "medium", "high", "xhigh", "max"]
-"""How hard the model thinks before answering."""
+__all__ = ["Effort", "JsonLlm", "LlmReply", "LlmUsage", "ModelRole"]
 
 
 class LlmUsage(BaseModel):
     """Tokens one call used, to record its cost (docs/04 §8).
 
     Attributes:
-        model: Model that answered.
+        model: Model that answered. After a server-side fallback it is the substitute;
+            the tokens are the call's totals, not split by model.
         input_tokens: Input tokens billed at the full price.
         output_tokens: Output tokens, thinking included.
         cache_read_input_tokens: Input tokens read from the prompt cache.

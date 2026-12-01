@@ -1,12 +1,14 @@
 import pytest
 from pydantic import ValidationError
 
+from content_engine.piece_types.clip.domain.captions_ass import words_in_clip
 from content_engine.piece_types.clip.domain.timeline import (
     Cut,
     Segment,
     Timeline,
     add_j_cuts,
     build_timeline,
+    build_timeline_from_segments,
     frames_to_ms,
     segment_to_cut,
     segment_to_padded_cut,
@@ -175,7 +177,7 @@ def test_segment_to_padded_cut_at_transcript_edges() -> None:
 
 @pytest.mark.parametrize(
     ("original_ms", "expected"),
-    [(500, 500), (2500, 1500), (1500, None), (1000, 1000)],
+    [(500, 500), (2500, 1500), (1500, None), (1000, None)],
     ids=["first_cut", "second_cut", "in_removed_pause", "end_of_first_cut"],
 )
 def test_to_clip_ms_with_pause_dropped(original_ms: int, expected: int | None) -> None:
@@ -183,6 +185,48 @@ def test_to_clip_ms_with_pause_dropped(original_ms: int, expected: int | None) -
     timeline = Timeline(cuts=cuts, video_cuts=cuts)
 
     assert timeline.to_clip_ms(original_ms=original_ms) == expected
+
+
+def test_locate_end_of_word_includes_the_cut_end() -> None:
+    cuts = [Cut(start_ms=0, end_ms=1000), Cut(start_ms=2000, end_ms=3500)]
+    timeline = Timeline(cuts=cuts, video_cuts=cuts)
+
+    assert timeline.locate(1000, edge="end") == (0, 1000)
+    assert timeline.locate(2000, edge="end") is None
+
+
+def test_every_word_is_captioned_once_when_cuts_touch() -> None:
+    """Silences of 100 ms: the 120 ms margin after a word stops at the next word's start.
+
+    A cold open with the shape of docs/03 §4.1 (hook from later, then the body on both
+    sides of it). Each kept word must appear exactly once in the captions, starting
+    in the cut that plays it.
+    """
+    words = [
+        Word(
+            i=k,
+            text=f"w{k}",
+            start_ms=k * 400,
+            end_ms=k * 400 + 300,
+            speaker="A",
+            confidence=1.0,
+            is_disfluency=False,
+        )
+        for k in range(30)
+    ]
+    segments = [
+        Segment(from_word=10, to_word=14),
+        Segment(from_word=0, to_word=9),
+        Segment(from_word=15, to_word=29),
+    ]
+    timeline = build_timeline_from_segments(words, segments)
+    captioned = [word.i for word in words_in_clip(words, timeline)]
+
+    assert sorted(captioned) == list(range(30))
+    # Word 15 starts at 6000 ms, exactly where the hook cut (words 10-14) ends; it
+    # plays in the third cut (words 15-29), which starts at 5940 ms.
+    found = timeline.locate(words[15].start_ms)
+    assert found is not None and found[0] == 2
 
 
 @pytest.mark.parametrize(

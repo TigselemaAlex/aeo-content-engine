@@ -20,6 +20,12 @@ _JINJA = Environment(
 )
 """Shared Jinja2 environment: a missing variable is an error, never an empty string."""
 
+ModelRole = Literal["generate", "validate"]
+"""Which model a prompt uses: `generate` (Sonnet) or `validate` (Haiku), docs/00 "IA de texto"."""
+
+Effort = Literal["low", "medium", "high", "xhigh", "max"]
+"""How hard the model thinks before answering (`output_config.effort`)."""
+
 
 class PromptHeader(BaseModel):
     """The version header of a prompt file (docs/05 §6).
@@ -36,9 +42,9 @@ class PromptHeader(BaseModel):
 
     id: str
     version: int = Field(ge=1)
-    model_role: Literal["generate", "validate"]
+    model_role: ModelRole
     max_tokens: int = Field(ge=1)
-    effort: Literal["low", "medium", "high", "xhigh", "max"]
+    effort: Effort
     output_schema: str
 
     model_config = ConfigDict(frozen=True, extra="forbid")

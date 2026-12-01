@@ -76,10 +76,22 @@ def test_answer_text_and_usage() -> None:
     sent = messages.kwargs
     assert sent["model"] == "model-generate"
     assert sent["fallbacks"] == "default"
+    assert sent["betas"] == ["server-side-fallback-2026-07-01"]
     assert sent["output_config"]["effort"] == "high"
     # The API does not accept `minimum`: transform_schema moves it into the description.
     number = sent["output_config"]["format"]["schema"]["properties"]["n"]
     assert "minimum" not in number
+
+
+def test_after_a_fallback_only_the_substitute_answer_counts() -> None:
+    answer = response()
+    answer.content = [
+        SimpleNamespace(type="text", text='{"n": "declined half"}'),
+        SimpleNamespace(type="fallback"),
+        SimpleNamespace(type="text", text='{"n": 2}'),
+    ]
+    llm, _ = make_llm(answer)
+    assert call(llm).text == '{"n": 2}'
 
 
 def test_rate_limit_is_retryable_with_the_wait() -> None:
@@ -118,6 +130,7 @@ def test_bad_key_is_permanent() -> None:
     [
         (response(stop_reason="refusal"), "declined"),
         (response(stop_reason="max_tokens"), "cut at max_tokens=100"),
+        (response(stop_reason="model_context_window_exceeded"), "context window"),
         (response(text=None), "no text"),
     ],
 )

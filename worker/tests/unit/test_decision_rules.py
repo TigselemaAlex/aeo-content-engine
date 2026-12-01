@@ -2,69 +2,15 @@ from typing import Any
 
 import pytest
 
-from content_engine.piece_types.clip.domain.clip_spec import ClipDecideSpec
-from content_engine.piece_types.clip.domain.decision import EditDecision
 from content_engine.piece_types.clip.domain.decision_rules import (
     brand_terms,
     check_decision,
+    decision_timeline,
     edit_distance,
     figures,
 )
 from content_engine.piece_types.clip.domain.timeline import Segment, build_timeline_from_segments
-from content_engine.shared.transcript import Word
-
-SENTENCES = [
-    "Here is what most brands miss.",
-    "When people ask ChatGPT they get one answer.",
-    "Only 10% of brands show up.",
-    "Their competitors show up in about forty percent.",
-    "So write the answer in the first line.",
-]
-
-
-def make_words(count: int = 100) -> list[Word]:
-    """Words of 300 ms every 500 ms, cycling through SENTENCES."""
-    texts = " ".join(SENTENCES * 5).split()[:count]
-    return [
-        Word(
-            i=k,
-            text=text,
-            start_ms=k * 500,
-            end_ms=k * 500 + 300,
-            speaker="A",
-            confidence=1.0,
-            is_disfluency=False,
-        )
-        for k, text in enumerate(texts)
-    ]
-
-
-WORDS = make_words()
-MOMENT = Segment(from_word=0, to_word=99)
-SPEC = ClipDecideSpec(client_name="Demo", approved_ctas=["Full video in the comments"])
-
-
-def decision(**changes: Any) -> EditDecision:
-    """A valid decision for WORDS, with some fields replaced."""
-    data: dict[str, Any] = {
-        "schema_version": 1,
-        "title": "Why brands miss ChatGPT answers",
-        "segments": [{"from_word": 0, "to_word": 99, "role": "body"}],
-        "extra_cuts": [],
-        "keep_pauses": [],
-        "hook": {"text": "Only 10% of brands show up", "keywords": ["10%"]},
-        "emphasis": [
-            {"word": 10, "kind": "zoom"},
-            {"word": 30, "kind": "zoom"},
-            {"word": 5, "kind": "caption_keyword"},
-        ],
-        "caption_fixes": [],
-        "story": {"hook_word": 0, "tension_word": None, "answer_word": 30, "cta_word": None},
-        "end_cta_text": "Full video in the comments",
-        "rationale": "Opens with the claim.",
-    }
-    data.update(changes)
-    return EditDecision.model_validate(data)
+from tests.unit.clip_decision_data import MOMENT, SPEC, WORDS, decision
 
 
 def test_valid_decision_has_no_errors() -> None:
@@ -155,10 +101,44 @@ def test_extra_cut_must_be_inside_one_segment() -> None:
 
 def test_extra_cut_shortens_the_clip_and_its_words_cannot_carry_emphasis() -> None:
     cuts = [{"from_word": 30, "to_word": 39, "reason": "repeats"}]
-    errors = check_decision(decision(extra_cuts=cuts), WORDS, MOMENT, SPEC)
-    assert errors == [
+    cut_decision = decision(extra_cuts=cuts)
+    # Without the cut: 0-49 920 ms. With it: words 0-29 (0-14 920 ms) and 40-99
+    # (19 940-49 920 ms) = 14 920 + 29 980 = 44 900 ms.
+    assert decision_timeline(decision(), WORDS, SPEC).duration_ms == 49920
+    assert decision_timeline(cut_decision, WORDS, SPEC).duration_ms == 44900
+    assert check_decision(cut_decision, WORDS, MOMENT, SPEC) == [
         "`story.answer_word` 30 is not a word that stays in the clip.",
         "Emphasis word 30 is not a word that stays in the clip.",
+    ]
+
+
+PAUSED = [
+    word.model_copy(update={"start_ms": word.start_ms + 2000, "end_ms": word.end_ms + 2000})
+    if word.i >= 50
+    else word
+    for word in WORDS
+]
+"""WORDS with a 2200 ms silence after word 49 (2000 ms more than the others)."""
+
+
+def test_kept_pause_stays_in_the_clip() -> None:
+    kept = decision(keep_pauses=[{"after_word": 49, "reason": "before the answer"}])
+    # Split at the pause: 0-24 920 and 26 940-51 920 ms = 49 900 ms. Kept: one cut
+    # 0-51 920 ms, so the clip is 2020 ms longer.
+    assert decision_timeline(decision(), PAUSED, SPEC).duration_ms == 49900
+    assert decision_timeline(kept, PAUSED, SPEC).duration_ms == 51920
+    assert check_decision(kept, PAUSED, MOMENT, SPEC) == []
+
+
+def test_kept_pause_rules() -> None:
+    no_pauses = SPEC.model_copy(update={"keep_emphasis_pauses": False})
+    kept = decision(keep_pauses=[{"after_word": 49, "reason": "emphasis"}])
+    assert check_decision(kept, PAUSED, MOMENT, no_pauses) == [
+        "This client does not keep pauses: leave `keep_pauses` empty."
+    ]
+    after_last = decision(keep_pauses=[{"after_word": 99, "reason": "end"}])
+    assert check_decision(after_last, PAUSED, MOMENT, SPEC) == [
+        "Kept pause after word 99 must be between two words of the same segment."
     ]
 
 
@@ -167,6 +147,34 @@ def test_zooms_closer_than_four_seconds() -> None:
     # Words 10 and 15 start 5 x 500 = 2500 ms apart.
     assert check_decision(decision(emphasis=emphasis), WORDS, MOMENT, SPEC) == [
         "Zooms on words 10 and 15 start 2.5 s apart; they must be at least 4 s apart."
+    ]
+
+
+def test_zoom_gap_is_measured_in_clip_time_across_a_cold_open() -> None:
+    segments = [
+        {"from_word": 80, "to_word": 85, "role": "hook"},
+        {"from_word": 0, "to_word": 70, "role": "body"},
+    ]
+    story = {"hook_word": 80, "tension_word": None, "answer_word": None, "cta_word": None}
+    emphasis = [{"word": 80, "kind": "zoom"}, {"word": 1, "kind": "zoom"}]
+    # 39.5 s apart in the original. In the clip, word 80 starts 60 ms into the hook cut
+    # (39 940-42 920 ms, 2980 ms) and word 1 at 2980 + 500 = 3480 ms: 3420 ms apart.
+    errors = check_decision(
+        decision(segments=segments, story=story, emphasis=emphasis), WORDS, MOMENT, SPEC
+    )
+    assert errors == ["Zooms on words 80 and 1 start 3.4 s apart; they must be at least 4 s apart."]
+
+
+def test_text_rules_are_reported_even_when_segments_fail() -> None:
+    segments = [
+        {"from_word": 0, "to_word": 50, "role": "body"},
+        {"from_word": 40, "to_word": 99, "role": "body"},
+    ]
+    assert check_decision(
+        decision(segments=segments, end_cta_text="Subscribe"), WORDS, MOMENT, SPEC
+    ) == [
+        "Segments 0 and 1 overlap; a word can play only once.",
+        "`end_cta_text` must be copied from the approved list: 'Full video in the comments'.",
     ]
 
 
@@ -193,15 +201,24 @@ def test_hook_too_long_and_keyword_missing() -> None:
 
 
 def test_caption_fix_only_changes_spelling() -> None:
-    spec = SPEC.model_copy(update={"glossary": ["AEO"]})
+    spec = SPEC.model_copy(update={"glossary": ["AEO", "Kompetytorz"]})
     fixes = [
-        {"word": 1, "text": "iz"},
-        {"word": 2, "text": "AEO"},
-        {"word": 3, "text": "everyone"},
+        {"word": 1, "text": "iz"},  # 'is': 1 letter, within the 2 allowed
+        {"word": 21, "text": "Kompetytorz"},  # 'competitors': 3 of 11, a glossary term
+        {"word": 3, "text": "AEO"},  # 'most': 4 of 4, a glossary term but another word
     ]
     assert check_decision(decision(caption_fixes=fixes), WORDS, MOMENT, spec) == [
-        "Caption fix 'most' -> 'everyone' changes 7 letters; only 2 or a glossary term are allowed."
+        "Caption fix 'most' -> 'AEO' changes 4 letters; only 2, or half the word's letters "
+        "for a glossary term, are allowed."
     ]
+
+
+def test_brand_terms_compare_words_split_the_same_way() -> None:
+    words = [w.model_copy(update={"text": "ChatGPT's"}) if w.i == 9 else w for w in WORDS]
+    spec = SPEC.model_copy(update={"glossary": ["AI Overviews"]})
+    # "ChatGPT's" was said; "AI" only appears inside a two-word glossary term.
+    title = "Why AI and ChatGPT skip brands"
+    assert check_decision(decision(title=title), words, MOMENT, spec) == []
 
 
 def test_end_cta_must_be_approved() -> None:
@@ -217,6 +234,24 @@ def test_figures_normalize_digits_words_and_percent() -> None:
     assert figures("three hundred five, two thousand") == {"305", "2000"}
     assert figures("10% then 40 percent") == {"10%", "40%"}
     assert figures("no numbers here") == set()
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("three thousand five hundred", {"3500"}),
+        ("one thousand two hundred brands", {"1200"}),
+        ("a hundred sites", {"100"}),
+        ("five million", {"5000000"}),
+        ("5 million", {"5000000"}),
+        ("1.5 million", {"1500000"}),
+        ("one hundred and fifty", {"150"}),
+        ("one and two", {"1", "2"}),
+        ("a few", set[str]()),
+    ],
+)
+def test_figures_compound_numbers(text: str, expected: set[str]) -> None:
+    assert figures(text) == expected
 
 
 def test_brand_terms_need_two_capitals() -> None:

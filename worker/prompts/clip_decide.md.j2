@@ -27,7 +27,7 @@ Never do:
 </client>
 
 <source>
-Moment chosen for this clip: words {{ moment.from_word }}–{{ moment.to_word }}. Lines marked "(margin)" are the 15 s around it, words {{ view.window_from }}–{{ view.window_to }} in all; they are context and usually belong to other clips.
+Moment chosen for this clip: words {{ moment.from_word }}–{{ moment.to_word }}. Lines marked "(margin)" are the {{ "%g" | format(spec.moment_margin_ms / 1000) }} s around it, words {{ view.window_from }}–{{ view.window_to }} in all; they are context and usually belong to other clips.
 Each line: word range · seconds it lasts in the clip once fillers and long pauses are removed · the words with their index. `<filler>` marks a filler and `<pause N s>` a silence longer than {{ spec.pause_max_ms }} ms; both are removed automatically.
 
 {{ view.text }}
@@ -41,7 +41,7 @@ How the software uses your answer:
 - The words of the moment as they are last {{ "%.1f" | format(view.moment_seconds) }} s in the clip.
 
 Rules your answer must meet (they are checked, and a broken rule sends the answer back to you):
-1. Duration: the finished clip lasts between {{ spec.min_seconds }} and {{ spec.max_seconds }} s. Add the seconds of the lines you keep and subtract what you cut.
+1. Duration: the finished clip lasts between {{ spec.min_seconds }} and {{ spec.max_seconds }} s. Add the seconds of the lines you keep and subtract what you cut; a pause you keep adds its own length.
 2. Segments come from the moment, words {{ moment.from_word }}–{{ moment.to_word }}. Use margin words only to complete a sentence the moment cuts at its edge, or, if the moment alone cannot reach {{ spec.min_seconds }} s, with the fewest whole sentences next to it; never anything outside {{ view.window_from }}–{{ view.window_to }}. Segments do not overlap, and each one starts and ends on whole sentences or clauses so no idea is cut in half.
 {% if spec.allow_cold_open %}
 3. Open with the question or the most surprising line. You may move one strong line of the moment to the start as a single `hook` segment (cold open); it must be the first segment and it is not repeated later. Otherwise every segment is `body` and they keep the spoken order.

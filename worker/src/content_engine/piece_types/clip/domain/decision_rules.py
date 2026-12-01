@@ -6,14 +6,15 @@ list means the decision is valid.
 """
 
 import re
+from decimal import Decimal
 
 from content_engine.piece_types.clip.domain.clip_spec import ClipDecideSpec
-from content_engine.piece_types.clip.domain.decide_prompt import moment_window
 from content_engine.piece_types.clip.domain.decision import EditDecision
 from content_engine.piece_types.clip.domain.timeline import (
     Segment,
     Timeline,
     build_timeline_from_segments,
+    moment_window,
 )
 from content_engine.shared.transcript import Word
 
@@ -29,17 +30,63 @@ _UNITS = {
 _SCALES = {"hundred": 100, "thousand": 1_000, "million": 1_000_000, "billion": 1_000_000_000}
 """English number words that multiply the number before them."""
 
+_LETTERS = re.compile(r"[A-Za-z]+")
+"""A run of letters: how `brand_terms` and `_letter_words` split a text into words."""
+
 _TOKEN = re.compile(r"[A-Za-z]+|\d+(?:[.,]\d+)*%?|%")
 """A word, a number (with its decimals, thousands separators and `%`) or a lone `%`."""
+
+
+def _spelled_number(tokens: list[str], k: int) -> tuple[int, int] | None:
+    """Read a number written in words from `tokens[k]`; return it and the next position.
+
+    A unit joins the number only where it can continue it: at the start, after a ten
+    ("twenty five"), after "hundred" or after a scale word ("three thousand five");
+    otherwise it starts a new number ("one two" -> 1, then 2). "and" is skipped after
+    "hundred" or a scale word ("one hundred and fifty"), and "a" counts as one before a
+    scale word ("a hundred"). Returns `None` if no number starts at `k`.
+    """
+    if tokens[k] == "a" and k + 1 < len(tokens) and tokens[k + 1] in _SCALES:
+        k += 1
+    elif tokens[k] not in _UNITS:
+        return None
+    total, current, start = 0, 0, k
+    while k < len(tokens):
+        word = tokens[k]
+        if word in _UNITS:
+            last_two = current % 100
+            fresh = current == 0
+            after_ten = last_two >= 20 and last_two % 10 == 0 and _UNITS[word] < 10
+            after_hundred = current >= 100 and last_two == 0
+            if not (fresh or after_ten or after_hundred):
+                break
+            current += _UNITS[word]
+        elif word == "hundred" and current < 100:
+            current = max(current, 1) * 100
+        elif word in _SCALES and word != "hundred":
+            total += max(current, 1) * _SCALES[word]
+            current = 0
+        elif (
+            word == "and"
+            and k > start
+            and tokens[k - 1] in _SCALES
+            and k + 1 < len(tokens)
+            and tokens[k + 1] in _UNITS
+        ):
+            pass
+        else:
+            break
+        k += 1
+    return total + current, k
 
 
 def figures(text: str) -> set[str]:
     """Return the figures in a text, written as digits so they can be compared.
 
-    Digits keep their decimals and lose thousands commas; number words become digits
-    ("thirty" -> "30", "three hundred" -> "300"); "percent" or "%" after a number joins
-    it ("ten percent" -> "10%"). A unit joins the word before it only after a ten or a
-    hundred ("twenty five" -> 25); otherwise it starts a new figure ("one two" -> 1, 2).
+    Digits keep their decimals and lose thousands commas, and a scale word after them
+    multiplies them ("5 million" -> "5000000"); number words become digits ("thirty" ->
+    "30", "three thousand five hundred" -> "3500", see `_spelled_number`); "percent" or
+    "%" after a number joins it ("ten percent" -> "10%").
 
     Args:
         text: Any text: the hook, the title or the words of the moment.
@@ -61,32 +108,22 @@ def figures(text: str) -> set[str]:
         token = tokens[k]
         number: str
         if token[0].isdigit():
-            number = token.rstrip("%").replace(",", "") + ("%" if token.endswith("%") else "")
+            digits = token.rstrip("%").replace(",", "")
             k += 1
-        elif token in _UNITS:
-            total, current = 0, _UNITS[token]
-            k += 1
-            while k < len(tokens):
-                word = tokens[k]
-                if word in _UNITS:
-                    last_two = current % 100
-                    after_tens = last_two >= 20 and last_two % 10 == 0 and _UNITS[word] < 10
-                    after_hundreds = last_two == 0 and current > 0
-                    if not (after_tens or after_hundreds):
-                        break
-                    current += _UNITS[word]
-                elif word == "hundred":
-                    current *= 100
-                elif word in _SCALES:
-                    total += current * _SCALES[word]
-                    current = 0
-                else:
-                    break
+            if token.endswith("%"):
+                number = digits + "%"
+            elif k < len(tokens) and tokens[k] in _SCALES:
+                number = format((Decimal(digits) * _SCALES[tokens[k]]).normalize(), "f")
                 k += 1
-            number = str(total + current)
+            else:
+                number = digits
         else:
-            k += 1
-            continue
+            spelled = _spelled_number(tokens, k)
+            if spelled is None:
+                k += 1
+                continue
+            value, k = spelled
+            number = str(value)
         if not number.endswith("%") and k < len(tokens) and tokens[k] in ("percent", "%"):
             number += "%"
             k += 1
@@ -110,7 +147,16 @@ def brand_terms(text: str) -> set[str]:
         >>> sorted(brand_terms("Why ChatGPT Ignores Your AEO Work"))
         ['AEO', 'ChatGPT']
     """
-    return {word for word in re.findall(r"[A-Za-z]+", text) if sum(c.isupper() for c in word) >= 2}
+    return {word for word in _LETTERS.findall(text) if sum(c.isupper() for c in word) >= 2}
+
+
+def _letter_words(text: str) -> set[str]:
+    """The runs of letters of a text, in lower case: "ChatGPT's" gives "chatgpt" and "s".
+
+    `brand_terms` splits words the same way, so a term is compared with what was said
+    under the same rule.
+    """
+    return {word.lower() for word in _LETTERS.findall(text)}
 
 
 def _bare(text: str) -> str:
@@ -241,9 +287,10 @@ def check_decision(
         ValueError: If the moment ends past the last word.
     """
     window = moment_window(words, moment, spec.moment_margin_ms)
+    text_errors = _check_text(decision, words, window, spec)
     errors = _check_segments(decision, window, spec)
     if errors:
-        return errors
+        return errors + text_errors
 
     def inside(word: int) -> bool:
         return any(s.from_word <= word <= s.to_word for s in decision.segments)
@@ -263,13 +310,13 @@ def check_decision(
                 "the same segment."
             )
     if errors:
-        return errors
+        return errors + text_errors
 
     removed = _removed_words(decision)
     try:
         timeline = decision_timeline(decision, words, spec)
     except ValueError as error:
-        return [f"The segments do not make a playable clip: {error}."]
+        return [f"The segments do not make a playable clip: {error}.", *text_errors]
 
     seconds = timeline.duration_ms / 1000
     if not spec.min_seconds <= seconds <= spec.max_seconds:
@@ -314,38 +361,53 @@ def check_decision(
                 f"they must be at least {spec.zoom_min_gap_ms / 1000:g} s apart."
             )
 
+    glossary = {_bare(term) for term in spec.glossary}
+    for fix in decision.caption_fixes:
+        if not kept(fix.word):
+            errors.append(f"Caption fix on word {fix.word}, which does not stay in the clip.")
+            continue
+        heard = _bare(words[fix.word].text)
+        distance = edit_distance(heard, _bare(fix.text))
+        small = distance <= spec.caption_fix_max_edits
+        glossary_spelling = _bare(fix.text) in glossary and distance * 2 <= len(heard)
+        if not (small or glossary_spelling):
+            errors.append(
+                f"Caption fix {words[fix.word].text!r} -> {fix.text!r} changes {distance} "
+                f"letters; only {spec.caption_fix_max_edits}, or half the word's letters for "
+                "a glossary term, are allowed."
+            )
+    return errors + text_errors
+
+
+def _check_text(
+    decision: EditDecision, words: list[Word], window: Segment, spec: ClipDecideSpec
+) -> list[str]:
+    """Rules on the written fields, which do not depend on the timeline.
+
+    The hook's length and keywords, no figure or brand term in the hook or the title
+    that is not said in the window, and an approved call to action. Words are split
+    with the same `_letter_words` on both sides of each comparison.
+    """
+    errors: list[str] = []
     hook_words = decision.hook.text.split()
     if len(hook_words) > spec.hook_max_words:
         errors.append(
             f"`hook.text` has {len(hook_words)} words; at most {spec.hook_max_words} are allowed."
         )
-    hook_bare = {_bare(word) for word in hook_words}
+    in_hook = _letter_words(decision.hook.text) | {_bare(word) for word in hook_words}
     for keyword in decision.hook.keywords:
-        if not all(_bare(part) in hook_bare for part in keyword.split()):
+        if not all(_bare(part) in in_hook for part in keyword.split()):
             errors.append(f"Hook keyword {keyword!r} is not in `hook.text`.")
 
     window_text = " ".join(words[k].text for k in range(window.from_word, window.to_word + 1))
     said_figures = figures(window_text)
-    said_terms = {_bare(word.text) for word in words[window.from_word : window.to_word + 1]}
-    said_terms |= {_bare(term) for term in spec.glossary}
+    said_words = _letter_words(window_text + " " + " ".join(spec.glossary))
     for field, text in (("hook.text", decision.hook.text), ("title", decision.title)):
         for figure in sorted(figures(text) - said_figures):
             errors.append(f"`{field}` has the figure {figure!r}, which is not said in the moment.")
         for term in sorted(brand_terms(text)):
-            if _bare(term) not in said_terms:
+            if term.lower() not in said_words:
                 errors.append(f"`{field}` names {term!r}, which is not said in the moment.")
-
-    glossary = {_bare(term): term for term in spec.glossary}
-    for fix in decision.caption_fixes:
-        if not kept(fix.word):
-            errors.append(f"Caption fix on word {fix.word}, which does not stay in the clip.")
-            continue
-        distance = edit_distance(_bare(words[fix.word].text), _bare(fix.text))
-        if _bare(fix.text) not in glossary and distance > spec.caption_fix_max_edits:
-            errors.append(
-                f"Caption fix {words[fix.word].text!r} -> {fix.text!r} changes {distance} "
-                f"letters; only {spec.caption_fix_max_edits} or a glossary term are allowed."
-            )
 
     if decision.end_cta_text is not None and decision.end_cta_text not in spec.approved_ctas:
         allowed = ", ".join(repr(cta) for cta in spec.approved_ctas) or "none (use null)"

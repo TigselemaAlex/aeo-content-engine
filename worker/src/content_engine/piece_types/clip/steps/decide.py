@@ -31,6 +31,24 @@ class Repair(BaseModel):
     model_config = ConfigDict(frozen=True)
 
 
+class DecisionRejected(PermanentError):
+    """The answer still broke a rule after the repair.
+
+    Attributes:
+        errors: The rules the second answer broke.
+        usage: Tokens of both calls: they were spent although the step failed
+            (docs/04 §8).
+    """
+
+    def __init__(self, errors: list[str], usage: list[LlmUsage]) -> None:
+        """Keep the broken rules and the tokens spent."""
+        super().__init__(
+            "clip.decide: the answer still breaks the rules after the repair: " + " | ".join(errors)
+        )
+        self.errors = errors
+        self.usage = usage
+
+
 class DecideResult(BaseModel):
     """The valid decision and how it was reached.
 
@@ -87,12 +105,25 @@ def decide_clip(
         The valid decision, the prompt used, the attempts and the usage of each call.
 
     Raises:
-        PermanentError: If the answer still breaks a rule after the repair; the
-            message lists the rules. Also raised by `llm` for a rejected request.
+        DecisionRejected: If the answer still breaks a rule after the repair; it
+            carries the rules and the tokens of both calls.
+        PermanentError: If the moment is outside the transcript or the prompt does
+            not answer with `EditDecision`, before any call; also raised by `llm` for
+            a rejected request.
         RetryableError: Raised by `llm` when Claude is unreachable or rate limited.
     """
-    view = format_moment(words, moment, spec)
     header = template.header
+    if header.output_schema != EditDecision.__name__:
+        raise PermanentError(
+            f"clip.decide: prompt {header.id}@{header.version} answers with "
+            f"{header.output_schema}, not {EditDecision.__name__}"
+        )
+    if moment.to_word >= len(words):
+        raise PermanentError(
+            f"clip.decide: moment {moment.from_word}–{moment.to_word} ends past the last "
+            f"word of the transcript ({len(words) - 1})"
+        )
+    view = format_moment(words, moment, spec)
     usage: list[LlmUsage] = []
     first_errors: list[str] = []
     repair: Repair | None = None
@@ -119,8 +150,5 @@ def decide_clip(
             first_errors = errors
             repair = Repair(previous_json=reply.text, errors=errors)
         else:
-            raise PermanentError(
-                "clip.decide: the answer still breaks the rules after the repair: "
-                + " | ".join(errors)
-            )
+            raise DecisionRejected(errors, usage)
     raise AssertionError("unreachable")  # pragma: no cover

@@ -6,7 +6,7 @@ transcript word list. Every `Cut` is in milliseconds of the original video's clo
 mezzanine (docs/03 §5.2). Frame counts assume the mezzanine's constant 30 fps.
 """
 
-from typing import Self
+from typing import Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -178,9 +178,9 @@ class Timeline(BaseModel):
         """Return where a time of the original video lands in the clip.
 
         This is the time map of docs/03 §5.1, built on the audio cuts. It walks the
-        cuts in play order and, for the first one that contains `original_ms` (both
-        ends included), adds the offset inside that cut to the time the cut starts in
-        the clip.
+        cuts in play order and, for the first one that contains `original_ms` as the
+        start of a word (`locate` with `edge="start"`), adds the offset inside that cut
+        to the time the cut starts in the clip.
 
         Args:
             original_ms: A time in milliseconds of the original video.
@@ -204,17 +204,27 @@ class Timeline(BaseModel):
         found = self.locate(original_ms)
         return None if found is None else found[1]
 
-    def locate(self, original_ms: int) -> tuple[int, int] | None:
+    def locate(
+        self, original_ms: int, edge: Literal["start", "end"] = "start"
+    ) -> tuple[int, int] | None:
         """Return the audio cut that plays a time of the original video, and its clip time.
 
         The time map behind `to_clip_ms`: it walks the cuts in play order and, for the
-        first one that contains `original_ms` (both ends included), returns its index
-        and the time it starts in the clip plus the offset inside it. The index lets
-        the captions keep a word whole inside one cut and break a line where a cut
-        joins the next (`words_in_clip`, `split_into_phrases`).
+        first one that contains `original_ms`, returns its index and the time it starts
+        in the clip plus the offset inside it. The index lets the captions keep a word
+        whole inside one cut and break a line where a cut joins the next
+        (`words_in_clip`, `split_into_phrases`).
+
+        Two cuts can touch: a cut's margin after its last word stops where the next word
+        starts, and the next cut's margin before that word starts earlier (T2.6: 177 of
+        the 308 silences of the test recording are 120 ms or shorter). So a time is
+        looked up with one end of the cut left out: the start of a word belongs to the
+        cut where it starts (end left out), the end of a word to the cut where it ends
+        (start left out).
 
         Args:
             original_ms: A time in milliseconds of the original video.
+            edge: `"start"` for the start of a word, `"end"` for its end.
 
         Returns:
             `(index in cuts, clip milliseconds)`, or `None` if that moment was cut out.
@@ -232,10 +242,22 @@ class Timeline(BaseModel):
             >>> stretch = [Cut(start_ms=26655, end_ms=29728), Cut(start_ms=30914, end_ms=33264)]
             >>> Timeline(cuts=stretch, video_cuts=stretch).locate(30974)
             (1, 3133)
+
+            A cold open whose hook cut ends at 1000 ms, where the body's next word
+            starts: that start belongs to the body cut, not to the end of the hook.
+
+            >>> touching = [Cut(start_ms=500, end_ms=1000), Cut(start_ms=940, end_ms=2000)]
+            >>> timeline = Timeline(cuts=touching, video_cuts=touching)
+            >>> timeline.locate(1000), timeline.locate(1000, edge="end")
+            ((1, 560), (0, 500))
         """
         cut_start_in_clip_ms = 0
         for k, cut in enumerate(self.cuts):
-            if cut.start_ms <= original_ms <= cut.end_ms:
+            if edge == "start":
+                inside = cut.start_ms <= original_ms < cut.end_ms
+            else:
+                inside = cut.start_ms < original_ms <= cut.end_ms
+            if inside:
                 return k, cut_start_in_clip_ms + (original_ms - cut.start_ms)
             cut_start_in_clip_ms += cut.end_ms - cut.start_ms
         return None
@@ -640,8 +662,10 @@ def build_timeline_from_segments(
 
     The same steps as `build_timeline` (docs/03 §5.1), run on each segment in turn:
     this is how Claude's `segments` become a clip, with a cold-open hook placed before
-    earlier words. The words in `also_remove` (Claude's `extra_cuts`) are dropped like
-    fillers. The J cut goes at every join, including the joins between segments.
+    earlier words. A segment that starts on the word right after the previous one ends
+    is joined to it first, so a split Claude did not need adds no join and no repeated
+    audio. The words in `also_remove` (Claude's `extra_cuts`) are dropped like fillers.
+    The J cut goes at every join, including the joins between segments.
 
     Args:
         words: The transcript words, indexed by position.
@@ -683,8 +707,15 @@ def build_timeline_from_segments(
     if not segments:
         raise ValueError("a clip needs at least one segment")
 
-    pieces: list[Segment] = []
+    joined: list[Segment] = []
     for segment in segments:
+        if joined and segment.from_word == joined[-1].to_word + 1:
+            joined[-1] = Segment(from_word=joined[-1].from_word, to_word=segment.to_word)
+        else:
+            joined.append(segment)
+
+    pieces: list[Segment] = []
+    for segment in joined:
         kept = split_out_fillers(segment=segment, words=words, also_remove=also_remove)
         if not kept:
             raise ValueError(
@@ -751,3 +782,44 @@ def words_to_clip_ms(word_indices: list[int], words: list[Word], timeline: Timel
             raise ValueError(f"word {index} ({words[index].text!r}) is not in the clip")
         clip_ms.append(ms)
     return clip_ms
+
+
+def moment_window(words: list[Word], moment: Segment, margin_ms: int) -> Segment:
+    """Return the words a decision may use: the moment plus `margin_ms` on each side.
+
+    A word is inside when it starts no earlier than `margin_ms` before the moment's
+    first word and ends no later than `margin_ms` after its last word (docs/03 §4.2).
+
+    Args:
+        words: The transcript words, indexed by position.
+        moment: The chosen moment.
+        margin_ms: Margin on each side, `ClipDecideSpec.moment_margin_ms` (15 s).
+
+    Returns:
+        The widened word range.
+
+    Raises:
+        ValueError: If the moment ends past the last word.
+
+    Example:
+        Words every 1000 ms; a 2000 ms margin around words 5-6 reaches words 3-8.
+
+        >>> words = [
+        ...     Word(i=k, text="w", start_ms=k * 1000, end_ms=k * 1000 + 500,
+        ...          speaker="A", confidence=1.0, is_disfluency=False)
+        ...     for k in range(12)
+        ... ]
+        >>> moment_window(words, Segment(from_word=5, to_word=6), 2000)
+        Segment(from_word=3, to_word=8)
+    """
+    if moment.to_word >= len(words):
+        raise ValueError(f"moment ends at word {moment.to_word}, past the last word")
+    earliest_ms = words[moment.from_word].start_ms - margin_ms
+    latest_ms = words[moment.to_word].end_ms + margin_ms
+    first = moment.from_word
+    while first > 0 and words[first - 1].start_ms >= earliest_ms:
+        first -= 1
+    last = moment.to_word
+    while last + 1 < len(words) and words[last + 1].end_ms <= latest_ms:
+        last += 1
+    return Segment(from_word=first, to_word=last)

@@ -17,6 +17,10 @@ from content_engine.shared.errors import PermanentError, RetryableError
 _FALLBACK_BETA = "server-side-fallback-2026-07-01"
 """Beta flag that enables `fallbacks` on the Messages API."""
 
+REQUEST_TIMEOUT_S = 120.0
+"""Longest wait for one call, instead of the SDK's 10 minutes. A clip_decide call took
+19-30 s in T2.6; `clip.decide` may make two (docs/04 §4.1 gives the step 3 min)."""
+
 
 def _retry_after_s(error: anthropic.APIStatusError) -> float | None:
     """Seconds the API asked to wait (`retry-after` header), or `None`."""
@@ -45,7 +49,11 @@ class AnthropicJsonLlm:
         client: anthropic.Anthropic | None = None,
     ) -> None:
         """Keep the models and build the client."""
-        self._client = client if client is not None else anthropic.Anthropic(api_key=api_key)
+        self._client = (
+            client
+            if client is not None
+            else anthropic.Anthropic(api_key=api_key, timeout=REQUEST_TIMEOUT_S)
+        )
         self._models: dict[ModelRole, str] = {
             "generate": model_generate,
             "validate": model_validate,
@@ -98,7 +106,17 @@ class AnthropicJsonLlm:
             raise PermanentError("Claude declined to answer (refusal)")
         if response.stop_reason == "max_tokens":
             raise PermanentError(f"Claude's answer was cut at max_tokens={max_tokens}")
-        texts = [block.text for block in response.content if block.type == "text"]
+        if response.stop_reason == "model_context_window_exceeded":
+            raise PermanentError("The prompt does not fit in the model's context window")
+        # After a fallback the content is: what the declining model wrote, a `fallback`
+        # block, then the substitute's answer. Only the last part is the answer.
+        last_fallback = max(
+            (k for k, block in enumerate(response.content) if block.type == "fallback"),
+            default=-1,
+        )
+        texts = [
+            block.text for block in response.content[last_fallback + 1 :] if block.type == "text"
+        ]
         if not texts:
             raise PermanentError("Claude's answer has no text")
 
