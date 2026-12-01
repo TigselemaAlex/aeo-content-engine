@@ -311,6 +311,7 @@ Sin `temperature`: los modelos actuales la rechazan; el control es `effort`. `cl
 
 - Plantillas Jinja2; las variables vienen de modelos Pydantic, no de diccionarios sueltos.
 - Cada paso guarda en `piece_versions.generation` el `prompt_id@version`, el modelo usado y los tokens. Así se sabe con qué prompt salió cada pieza.
+- Toda instrucción o número de un prompt sale del spec o de `docs/`; nada que no esté decidido (1 dic 2026, T2.6: la frase "apunta al medio del rango", que no venía de ningún documento, hizo que el momento B se alargara 43 palabras con el margen).
 - **Cómo editar un prompt (RNF-10):** cambiar el archivo, subir `version`, correr la evaluación (§7) y comparar contra la versión anterior antes de desplegar.
 
 ---
