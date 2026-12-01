@@ -121,7 +121,7 @@ El orquestador arma el grafo leyendo el mix y el registro: no tiene una lista fi
 
 ## Adaptadores (todo proveedor es intercambiable)
 
-`TranscriptionProvider` (AssemblyAI) · `LLMProvider` (Claude) · `ObjectStorage` (S3: MinIO o R2) · `SourceFetcher` (P1) · `DeliveryTarget` (ZIP + link) · `Notifier` (Fase 3) · `StockFootage` (P1).
+`TranscriptionProvider` (AssemblyAI) · `JsonLlm` (Claude) · `ObjectStorage` (S3: MinIO o R2) · `SourceFetcher` (P1) · `DeliveryTarget` (ZIP + link) · `Notifier` (Fase 3) · `StockFootage` (P1).
 
 Nadie usa la respuesta cruda de un proveedor: solo tipos internos (`Transcript`, `Word`, `Moment`, `EditDecision`). Los nombres de modelo no van en el codigo: `model_role` (`generate`, `validate`) se resuelve desde `CLAUDE_MODEL_GENERATE` / `CLAUDE_MODEL_VALIDATE`.
 

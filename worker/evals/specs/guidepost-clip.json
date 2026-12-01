@@ -1,0 +1,42 @@
+{
+  "client_name": "Guidepost Marketing",
+  "output_language": "en-US",
+  "min_seconds": 30,
+  "max_seconds": 60,
+  "hook_max_seconds": 3.0,
+  "hook_max_words": 8,
+  "allow_cold_open": true,
+  "keep_emphasis_pauses": true,
+  "pause_max_ms": 500,
+  "j_cut_frames": [3, 5],
+  "zoom_min_gap_ms": 4000,
+  "moment_margin_ms": 15000,
+  "caption_fix_max_edits": 2,
+  "approved_ctas": ["Full video in the comments"],
+  "glossary": ["AEO", "SEO", "ChatGPT", "Perplexity", "AI Overviews"],
+  "rules": {
+    "format_length": ["Vertical 9:16, under 60 s."],
+    "hook": [
+      "First 1 to 3 s: no intro, no greeting, no logo animation.",
+      "Open with the question or the most surprising line.",
+      "Style the key word of the hook differently so the viewer knows what the video is about at first glance."
+    ],
+    "pacing": [
+      "A cut every 2 to 3 s.",
+      "Remove every pause over 0.5 s that is not there for emphasis.",
+      "The speaker's delivery drives the edit. Preserve natural phrasing and breathing room: no abrupt cuts."
+    ],
+    "story": ["Hook, foreshadow the answer, tension (\"but\" or \"then\"), answer, CTA."],
+    "tone": ["Polished, engaging, clear. Not \"an action movie\"."],
+    "cta": ["Every Short points to a long form video (\"full video in the comments\")."]
+  },
+  "never_do": [
+    "Sound effects",
+    "Cinematic or overloaded edits",
+    "Phudu font",
+    "Black-and-white transitions",
+    "Abrupt cuts",
+    "Captions over the speaker's face",
+    "Decorative graphics with no meaning"
+  ]
+}

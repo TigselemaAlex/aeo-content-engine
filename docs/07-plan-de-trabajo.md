@@ -294,11 +294,11 @@ La Fase 1 queda en 4 sprints (8 semanas) en lugar de las 4 a 5 semanas del resum
 
 1. Crear el modelo Pydantic `EditDecision` (segmentos, hook, énfasis, correcciones de subtítulos).
 2. Escribir la primera versión del prompt `clip_decide.md.j2` con las reglas del Edit Spec de Guidepost.
-3. Llamar a Claude pidiendo la salida con el esquema del modelo. ✔ Llega un JSON válido.
-4. Validar las reglas (rangos, duración 30–60 s, hook ≤ 3 s, sin cifras inventadas) y, si falla, un intento de reparación con los errores.
+3. Llamar a Claude pidiendo la salida con el esquema del modelo. ✔ Llega un JSON válido. *Resuelto en la T2.6: puerto `JsonLlm` y adaptador de Anthropic con salida estructurada (`00`, fila "Llamada a Claude"); comando `decide-clip`.*
+4. Validar las reglas (rangos, duración 30–60 s, hook ≤ 3 s, sin cifras inventadas) y, si falla, un intento de reparación con los errores. *Resuelto: `check_decision` y una reparación como llamada nueva (`03` §4.3); el hook ≤ 3 s se mide en el clip ya cortado.*
 5. Probar con 3 momentos elegidos a mano.
 
-**Terminaste cuando:** Claude devuelve decisiones válidas para los 3 momentos sin intervención (experimento 6).
+**Terminaste cuando:** Claude devuelve decisiones válidas para los 3 momentos sin intervención (experimento 6). *Cumplido: 3 momentos en 40,1 s, 31,8 s y 48,3 s (`03` §10).*
 
 ### T2.7 · Unir todo y medir
 `video` · `documentacion` · ~6 h
@@ -306,7 +306,7 @@ La Fase 1 queda en 4 sprints (8 semanas) en lugar de las 4 a 5 semanas del resum
 
 **Qué vas a construir:** un solo comando que va del video al clip final, y el informe de la Fase 0.
 
-1. Comando `prototype` que encadena: decisión de Claude → timeline → corte → caras → camino → subtítulos → composición (que desde la T2.5 normaliza el audio, `03` §5.6). Los pasos ya existen como comandos sueltos (`cut`, `detect-faces`, `camera-path`, `captions`, `compose --captions`, `verify-clip --captions`); `prototype` los llama en orden. Las palabras `caption_keyword` de Claude (T2.6) se pasan a `captions --highlight keywords --keyword-word` si el spec usa ese modo (Guidepost usa `word`, `03` §5.4).
+1. Comando `prototype` que encadena: decisión de Claude → timeline → corte → caras → camino → subtítulos → composición (que desde la T2.5 normaliza el audio, `03` §5.6). Los pasos ya existen como comandos sueltos (`decide-clip` desde la T2.6, `cut`, `detect-faces`, `camera-path`, `captions`, `compose --captions`, `verify-clip --captions`); `prototype` los llama en orden: primero `decide-clip`, cuya `EditDecision` da los tramos, los `extra_cuts`, las `keep_pauses` y los zooms (`decision_timeline` arma el timeline); no hay copy que pasar (`05` §3.7). Las palabras `caption_keyword` de Claude (T2.6) se pasan a `captions --highlight keywords --keyword-word` si el spec usa ese modo (Guidepost usa `word`, `03` §5.4).
 2. Agregar el logo y el texto del hook si el spec lo pide.
 3. Medir cuánto tarda cada parte y fijar el CRF y el preset definitivos del clip (hoy 18 y `veryfast`, sin medir: `03` §5.6). ✔ Menos de 3 min por clip (experimento 7).
 4. Generar 3 clips y verlos en el celular, junto a la muestra aprobada.
@@ -495,9 +495,9 @@ La Fase 1 queda en 4 sprints (8 semanas) en lugar de las 4 a 5 semanas del resum
 `ia` · ~6 h
 **Lee antes:** `05-prompts.md` §2 y §6.
 
-1. Cargador de prompts: lee el archivo, su encabezado (versión, modelo) y arma el texto con Jinja2.
+1. Cargador de prompts: lee el archivo, su encabezado (versión, modelo) y arma el texto con Jinja2. *Hecho en la T2.6 (`shared/prompt.py`).*
 2. Bloques compartidos: system, contexto del cliente y fuente (transcripción con índices y minutos).
-3. Adaptador de Claude con caché de prompts y registro de tokens y costo.
+3. Adaptador de Claude con caché de prompts y registro de tokens y costo. *El adaptador y el uso de tokens (con los de caché) ya existen desde la T2.6 (`adapters/llm/anthropic.py`); falta la **caché de prompts** (todavía no manda `cache_control`, `05` §2), el registro del costo en `cost_events` y el script de evaluación de `05` §7.*
 4. Control del tope de costo por video antes de cada llamada.
 
 ### T5.3 · Elegir momentos
@@ -606,6 +606,9 @@ Se planifican **cuando terminen la Fase 0 y la Fase 1**, con el mismo formato de
 - Los gráficos animados quedan fuera de alcance (`03-edicion-de-clips.md` §11).
 - El encuadre de grabación: en un primer plano la cara llena el clip vertical y los subtítulos, que van debajo de la cara, caen en la zona de botones de TikTok y Reels (T2.4, `03` §11). Ver si los videos reales de Kyle vienen más abiertos o si conviene pedirlo en la guía de grabación.
 - El audio del clip (T2.5, `03` §2.3 y §5.6): confirmar el pico real de −1 dBTP (estándar nuestro; la agencia solo pide −14 LUFS) y que los clips de Guidepost van sin música (su Edit Spec solo prohíbe los efectos de sonido).
+- Largo máximo de una pausa conservada (`keep_pauses`): hoy sin tope (T2.6, `03` §4.2). Ver con la agencia si hay un máximo.
+- El copy del post de cada clip: `clip_decide` v1 no lo devuelve (T2.6). Confirmar quién lo escribe y cuándo (`05` §3.7).
+- Valores que no salen de la agencia: correcciones de subtítulo de como mucho 2 letras y la mitad de las letras para un término del glosario (T2.6, `03` §4.2). Confirmar que cuadran con lo que ellos consideran "solo ortografía".
 
 ## Cobertura de la Fase 1
 

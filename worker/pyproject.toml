@@ -8,11 +8,14 @@ authors = [
 ]
 requires-python = ">=3.12"
 dependencies = [
+    "anthropic>=2.15.0",
     "assemblyai>=1.10.0",
+    "jinja2>=3.1.6",
     "mediapipe>=1.2.3",
     "numpy>=2.5.5",
     "opencv-contrib-python>=5.1.0.95",
     "pydantic-settings>=2.16.3",
+    "pyyaml>=6.0.4",
     "typer>=0.29.1",
 ]
 
@@ -30,6 +33,7 @@ dev = [
     "pyright>=1.1.414",
     "pytest>=9.2.0",
     "ruff>=0.17.5",
+    "types-pyyaml>=6.0.12.20261122",
 ]
 
 [tool.ruff]
@@ -58,7 +62,7 @@ layers = [
     "content_engine.main | (content_engine.orchestrator) | (content_engine.bootstrap)",
     "content_engine.adapters",
     "content_engine.modules : content_engine.piece_types",
-    "(content_engine.ports)",
+    "content_engine.ports",
     "content_engine.shared",
 ]
 
@@ -90,6 +94,9 @@ unmatched_ignore_imports_alerting = "none"
 
 [tool.pytest.ini_options]
 testpaths = ["tests", "src"]
+# Lets tests import shared test data (`tests.unit.clip_decision_data`) with plain
+# `pytest`, as CI runs it, and not only with `python -m pytest`.
+pythonpath = ["."]
 addopts = "--doctest-modules"
 # A test stuck for 2 min prints every thread's stack, so a hang shows where it is.
 faulthandler_timeout = 120

@@ -12,6 +12,7 @@ from typing import Annotated
 import typer
 from pydantic import TypeAdapter, ValidationError
 
+from content_engine.adapters.llm.anthropic import AnthropicJsonLlm
 from content_engine.adapters.media.clip_probe import (
     compare_audio,
     match_frames,
@@ -39,6 +40,8 @@ from content_engine.piece_types.clip.domain.captions_ass import (
     read_ass_style,
     words_in_clip,
 )
+from content_engine.piece_types.clip.domain.clip_spec import ClipDecideSpec
+from content_engine.piece_types.clip.domain.decision_rules import decision_timeline
 from content_engine.piece_types.clip.domain.faces import FaceBox, pick_main_face
 from content_engine.piece_types.clip.domain.ffmpeg_args import OUTPUT_H, OUTPUT_W
 from content_engine.piece_types.clip.domain.loudness import TARGET_LUFS
@@ -49,10 +52,16 @@ from content_engine.piece_types.clip.domain.timeline import (
     words_to_clip_ms,
 )
 from content_engine.piece_types.clip.domain.verify import verify_clip
+from content_engine.piece_types.clip.steps.decide import decide_clip
+from content_engine.shared.errors import PermanentError, RetryableError
+from content_engine.shared.prompt import PromptTemplate
 from content_engine.shared.transcript import Transcript
 
 app = typer.Typer()
 """The Typer app with every command; `python -m content_engine` and `content-engine` run it."""
+
+PROMPTS_DIR = Path("prompts")
+"""Folder with the prompt files, relative to `worker/` (docs/05 §6)."""
 
 FONTS_DIR = Path("assets/fonts")
 """Default folder with the caption fonts, relative to `worker/`.
@@ -184,6 +193,59 @@ def cut_command(
     print(
         f"Clip saved to {output} with {len(timeline.cuts)} cuts and {timeline.duration_ms:.1f}ms "
     )
+
+
+@app.command("decide-clip")
+def decide_clip_command(
+    transcript_path: Annotated[Path, typer.Argument(help="Transcript JSON from transcribe")],
+    from_word: Annotated[int, typer.Option("--from", help="First word of the moment")],
+    to_word: Annotated[int, typer.Option("--to", help="Last word of the moment")],
+    spec_path: Annotated[Path, typer.Option("--spec", help="Clip rules JSON")] = Path(
+        "evals/specs/guidepost-clip.json"
+    ),
+    output: Annotated[Path, typer.Option(help="Output decision JSON")] = Path("decision.json"),
+) -> None:
+    """Ask Claude for the edit decisions of one moment and save them as JSON.
+
+    Sends the moment's words and the clip rules with the clip_decide
+    prompt, checks the answer (schema, 30-60 s, hook within 3 s, no
+    invented figures) and, if a rule breaks, asks once more with the
+    errors. Saves the decision with the prompt version, the attempts and
+    the tokens, and prints a summary. Exits with code 1 if the answer
+    still breaks a rule or Claude cannot be reached.
+    """
+    settings = load_settings()
+    transcript = Transcript.model_validate_json(transcript_path.read_text(encoding="utf8"))
+    spec = ClipDecideSpec.model_validate_json(spec_path.read_text(encoding="utf8"))
+    template = PromptTemplate.parse((PROMPTS_DIR / "clip_decide.md.j2").read_text(encoding="utf8"))
+    system = (PROMPTS_DIR / "_shared" / "system.md").read_text(encoding="utf8")
+    llm = AnthropicJsonLlm(
+        api_key=settings.anthropic_api_key.get_secret_value(),
+        model_generate=settings.claude_model_generate,
+        model_validate=settings.claude_model_validate,
+    )
+    moment = Segment(from_word=from_word, to_word=to_word)
+    try:
+        result = decide_clip(llm, template, system, transcript.words, moment, spec)
+    except (PermanentError, RetryableError) as error:
+        typer.echo(f"clip.decide failed: {error}", err=True)
+        raise typer.Exit(code=1) from None
+    output.write_text(result.model_dump_json(indent=2), encoding="utf8")
+
+    decision = result.decision
+    timeline = decision_timeline(decision, transcript.words, spec)
+    hook_ms = timeline.to_clip_ms(transcript.words[decision.story.hook_word].start_ms)
+    tokens_in = sum(usage.input_tokens for usage in result.usage)
+    tokens_out = sum(usage.output_tokens for usage in result.usage)
+    print(f"Decision saved to {output} ({result.prompt_ref}, {result.attempts} attempt(s))")
+    if result.first_errors:
+        print("First answer broke: " + " | ".join(result.first_errors))
+    print(
+        f"Clip {timeline.duration_ms / 1000:.1f} s in {len(timeline.cuts)} cuts; "
+        f"hook word {decision.story.hook_word} at {(hook_ms or 0) / 1000:.1f} s; "
+        f"hook {decision.hook.text!r}"
+    )
+    print(f"Tokens: {tokens_in} in, {tokens_out} out ({result.usage[-1].model})")
 
 
 @app.command("detect-faces")

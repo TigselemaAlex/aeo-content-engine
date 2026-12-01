@@ -1,0 +1,80 @@
+---
+id: clip_decide
+version: 1
+model_role: generate
+max_tokens: 16000
+effort: high
+output_schema: EditDecision
+---
+<client>
+Client: {{ spec.client_name }}
+Output language: {{ spec.output_language }}
+{% if spec.glossary %}
+Glossary (always spelled exactly so): {{ spec.glossary | join(", ") }}
+{% endif %}
+{% for area, texts in spec.rules.items() %}
+Rules for {{ area }}:
+{% for text in texts %}
+- {{ text }}
+{% endfor %}
+{% endfor %}
+{% if spec.never_do %}
+Never do:
+{% for text in spec.never_do %}
+- {{ text }}
+{% endfor %}
+{% endif %}
+</client>
+
+<source>
+Moment chosen for this clip: words {{ moment.from_word }}–{{ moment.to_word }}. Lines marked "(margin)" are the {{ "%g" | format(spec.moment_margin_ms / 1000) }} s around it, words {{ view.window_from }}–{{ view.window_to }} in all; they are context and usually belong to other clips.
+Each line: word range · seconds it lasts in the clip once fillers and long pauses are removed · the words with their index. `<filler>` marks a filler and `<pause N s>` a silence longer than {{ spec.pause_max_ms }} ms; both are removed automatically.
+
+{{ view.text }}
+</source>
+
+<task>
+Edit this moment into one vertical short clip and answer with the edit decisions.
+
+How the software uses your answer:
+- It plays `segments` in the order you give, removes fillers, your `extra_cuts` and every pause longer than {{ spec.pause_max_ms }} ms except your `keep_pauses`, and adds J cuts. Styles, fonts, colors and the logo come from the client's spec, not from you.
+- The words of the moment as they are last {{ "%.1f" | format(view.moment_seconds) }} s in the clip.
+
+Rules your answer must meet (they are checked, and a broken rule sends the answer back to you):
+1. Duration: the finished clip lasts between {{ spec.min_seconds }} and {{ spec.max_seconds }} s. Add the seconds of the lines you keep and subtract what you cut; a pause you keep adds its own length.
+2. Segments come from the moment, words {{ moment.from_word }}–{{ moment.to_word }}. Use margin words only to complete a sentence the moment cuts at its edge, or, if the moment alone cannot reach {{ spec.min_seconds }} s, with the fewest whole sentences next to it; never anything outside {{ view.window_from }}–{{ view.window_to }}. Segments do not overlap, and each one starts and ends on whole sentences or clauses so no idea is cut in half.
+{% if spec.allow_cold_open %}
+3. Open with the question or the most surprising line. You may move one strong line of the moment to the start as a single `hook` segment (cold open); it must be the first segment and it is not repeated later. Otherwise every segment is `body` and they keep the spoken order.
+{% else %}
+3. Open with the question or the most surprising line, without moving anything: every segment is `body` and they keep the spoken order.
+{% endif %}
+4. `story.hook_word` is the first word of that opening line and it must start within the first {{ "%g" | format(spec.hook_max_seconds) }} s of the clip. `story` words must be words that stay in the clip.
+5. Remove false starts, stutters and repeated phrases with `extra_cuts` inside the segments; never cut in the middle of a phrase that stays.
+{% if spec.keep_emphasis_pauses %}
+6. Keep a pause with `keep_pauses` only where the silence gives real emphasis (for example before an answer or a key figure). Most clips need none.
+{% else %}
+6. Leave `keep_pauses` empty: this client does not keep pauses.
+{% endif %}
+7. `hook.text` has at most {{ spec.hook_max_words }} words, in the output language, and only uses figures and names said in the moment. `hook.keywords` are copied from `hook.text`.
+8. `emphasis`: subtle zooms on key phrases, starting at least {{ "%g" | format(spec.zoom_min_gap_ms / 1000) }} s apart in the clip. Every cut already changes the framing, so put zooms in long stretches without cuts. Add a few `caption_keyword` words that carry the idea. Every emphasis word must stay in the clip.
+9. `caption_fixes` only fix how a misheard word is spelled: a glossary term, or a change of at most {{ spec.caption_fix_max_edits }} letters. Never change what was said.
+{% if spec.approved_ctas %}
+10. `end_cta_text` is copied exactly from: {{ spec.approved_ctas | map("tojson") | join(", ") }}.
+{% else %}
+10. `end_cta_text` is null: the client has no approved call to action yet.
+{% endif %}
+11. `title` and `rationale` follow the same no-invention rule.
+</task>
+{% if repair %}
+
+<previous_answer>
+{{ repair.previous_json }}
+</previous_answer>
+
+<errors>
+Your previous answer broke these rules. Return the whole corrected JSON.
+{% for error in repair.errors %}
+- {{ error }}
+{% endfor %}
+</errors>
+{% endif %}

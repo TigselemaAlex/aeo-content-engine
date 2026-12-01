@@ -168,7 +168,7 @@ worker/
     ├── main.py                       # CLI: comandos de desarrollo por paso (cut, camera-path, compose, verify-clip…), prototype (T2.7) y worker io | cpu | maintenance (Sprint 4)
     ├── bootstrap.py                  # raíz de composición: arma adaptadores y contexto
     ├── config.py                     # pydantic-settings (variables de entorno)
-    ├── shared/                       # núcleo compartido: ids, errores, tiempo, Money, transcript (Word, Transcript)
+    ├── shared/                       # núcleo compartido: ids, errors (StepError y los 4 de 04 §6.1), tiempo, Money, transcript (Word, Transcript), prompt (PromptHeader, PromptTemplate, ModelRole, Effort; T2.6)
     ├── ports/                        # interfaces (Protocol)
     │   ├── llm.py  transcription.py  storage.py  media.py  repositories.py
     ├── orchestrator/                 # entrada: escucha, toma, latido, completa, registro de pasos
@@ -186,7 +186,7 @@ worker/
     │   ├── post/  blog/  newsletter/  quote/  carousel/
     │   └── clip/
     │       ├── steps/                # decide, extract, analyze, compose, verify
-    │       └── domain/               # timeline, faces, camera_path, sendcmd, path_checks, verify, captions_ass, caption_checks, loudness, audio_checks, render_plan, ffmpeg_args
+    │       └── domain/               # timeline, faces, camera_path, sendcmd, path_checks, verify, captions_ass, caption_checks, loudness, audio_checks, render_plan, ffmpeg_args, decision, decision_rules, decide_prompt, clip_spec (T2.6)
     └── adapters/
         ├── db/                       # psycopg: repositorios y la cola
         ├── llm/anthropic.py
@@ -205,7 +205,7 @@ worker/
 | `orchestrator` | `ports`, `modules/*/api`, `piece_types/registry` | `adapters` (los recibe de `bootstrap`) |
 | `bootstrap.py` | Todo | — |
 
-**Qué entra a `shared`.** Solo lo que cumple las tres condiciones: (1) lo usan dos o más módulos, (2) son datos, sin reglas de negocio de un módulo, y (3) cambia poco. Ejemplo: `shared/transcript.py` tiene `Word` y `Transcript` porque la transcripción con índices de palabra es el idioma común de `ingest`, `clip` y las demás piezas; en cambio, la lista de muletillas (`is_filler_word`) se queda en `modules/ingest/domain`, porque decidir qué es una muletilla es una regla de `ingest`.
+**Qué entra a `shared`.** Solo lo que cumple las tres condiciones: (1) lo usan dos o más módulos, (2) son datos, sin reglas de negocio de un módulo, y (3) cambia poco. Ejemplo: `shared/transcript.py` tiene `Word` y `Transcript` porque la transcripción con índices de palabra es el idioma común de `ingest`, `clip` y las demás piezas; en cambio, la lista de muletillas (`is_filler_word`) se queda en `modules/ingest/domain`, porque decidir qué es una muletilla es una regla de `ingest`. `shared/prompt.py` (T2.6) lee el encabezado y arma el texto de todos los prompts; es el único `shared` con bibliotecas de terceros (`jinja2`, `yaml`), ambas puras: no tocan red, disco ni procesos. El puerto `ports/llm.py` devuelve el texto de la respuesta, no un modelo: cada paso lo valida con su propio modelo Pydantic, así una respuesta inválida vuelve a Claude para la reparación en vez de cortar el paso.
 
 Ejemplo de puerto y adaptador:
 
@@ -293,7 +293,7 @@ Los archivos generados se guardan en el repo. CI los vuelve a generar y falla si
 
 | Capa | Herramienta | Qué se prueba | Dónde |
 | --- | --- | --- | --- |
-| Dominio del worker | pytest | Planificador, transiciones, timeline, camino de cámara, ASS, plan de render, argumentos de FFmpeg, verificación de cifras | `worker/tests/unit` |
+| Dominio del worker | pytest | Planificador, transiciones, timeline, camino de cámara, ASS, plan de render, argumentos de FFmpeg, verificación de cifras. Igual que en el render: cada prueba se comprueba quitando la pieza que protege, y los datos sintéticos se parecen a los reales en lo que importa (1 dic 2026, T2.6: con silencios fijos de 200 ms ninguna prueba veía que los cortes se tocan, cosa que pasa en 177 de los 308 silencios de la grabación; y un `decision_timeline` que ignoraba los cortes extra pasaba todo). Las pruebas con uniones usan silencios de 120 ms o menos y un *cold open* con la forma de `03` §4.1 | `worker/tests/unit` |
 | Pasos del worker | pytest + adaptadores falsos | Cada handler con respuestas grabadas de Claude y AssemblyAI | `worker/tests/unit` |
 | Cola y repositorios | pytest + Supabase local | Toma sin duplicados, leases, dependencias, tope de costo | `worker/tests/integration` |
 | Render | pytest + FFmpeg real | Video sintético de FFmpeg (`testsrc2`, sin la grabación de prueba) → `ffprobe` y cada fotograma contra su ventana (resolución, duración, loudness). Todo filtro nuevo de FFmpeg lleva su prueba aquí; el CI usa FFmpeg 9.0.2 fijo (sha256) y ahí la prueba falla en vez de saltarse si falta (T2.3). Cada prueba se comprueba quitando la pieza que protege, que debe hacerla fallar; el video o audio sintético tiene que provocar el caso que esa pieza resuelve y parecerse al material real en lo que importa (T2.5, 30 nov 2026: con clics de 2 kHz, sin picos entre muestras, quitar el sobremuestreo del limitador no fallaba; con clics de 5 ms que cargaban el volumen, el clip quedó en −17,7 LUFS) | `worker/tests/integration` |
