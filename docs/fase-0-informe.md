@@ -127,7 +127,7 @@ Reglas que usan el mapa (todas en el timeline):
 
 ### Temblores de 1 px en la cámara
 
-El redondeo de la posición a píxeles enteros convertía giros suaves en idas y vueltas. Ejemplo en C, fotograma 1313: la posición exacta fue 1137,51 → 1137,45 → 1138,50, y redondeada 1138 → 1137 → 1138. Se agregó **histéresis de 1 px** (`ROUNDING_HOLD_PX`): la posición redondeada no cambia hasta que la exacta se aleja 1 px de ella. Primero se probó 0,75 px y falló en A.
+El redondeo de la posición a píxeles enteros convertía giros suaves en idas y vueltas. Ejemplo en C, fotograma 1303: la posición exacta fue 1139,56 → 1139,47 → 1139,50, y redondeada 1140 → 1139 → 1140. Se agregó **histéresis de 1 px** (`ROUNDING_HOLD_PX`): la posición redondeada no cambia hasta que la exacta se aleja 1 px de ella. Primero se probó 0,75 px y falló en A.
 
 ### Comprobaciones que marcaban falsos problemas
 
@@ -182,7 +182,7 @@ Otra lección: **las comprobaciones no oyen.** Los 3 clips pasaban las comprobac
 **Límites del código** (a resolver en la Fase 1 o cuando aparezcan):
 
 - `verify-clip` suelto arma el timeline con `build_timeline(--from, --to)`, sin decisión ni mapa de sonido: no sirve para clips de `prototype` (marca saltos falsos). La verificación válida es la de `prototype`.
-- `check_decision` (T2.6) calcula la duración sin mapa de sonido, y los clips reales duran más: A 40,1 → 42,8 s, B 31,8 → 35,7 s, C 48,3 → 50,7 s. El paso `clip.decide` debería usar el mismo mapa.
+- `check_decision` sin mapa de sonido (como en el paso de Claude) calcula duraciones más cortas que las reales: hoy 41,4, 33,0 y 49,5 s contra 42,8, 35,7 y 50,7 s (A, B, C); el mapa suma 1,4–2,7 s después de decidir. Con el timeline de la T2.6 eran 40,1, 31,8 y 48,3 s: la pausa de 600 ms tras fin de frase suma 1,26 s por clip. El paso `clip.decide` debería usar el mismo mapa.
 - El subtítulo de C dice "second," en minúscula: es el texto de la copia con voz.
 - Los `caption_fixes` de Claude se validan pero `prototype` no los aplica a los subtítulos (ninguno de los 3 clips trae correcciones).
 - `measure_sound_levels` carga todo el audio en memoria: pico de 19,8 MB en los 198 s de la grabación, unos 360 MB por hora.

@@ -481,9 +481,11 @@ def check_decision(
     words; caption fixes that only change spelling; and an approved call to action.
 
     The duration is that of the timeline built with `sound`. With the sound map the cuts
-    follow the real voice and the clips run longer than the transcript times say: the
-    three test clips, A, B and C, lasted 40.1, 31.8 and 48.3 s without it (T2.6) and
-    42.8, 35.7 and 50.7 s with it (T2.7). So `prototype` checks the final decision again
+    follow the real voice and the clips run longer than the transcript times say. The
+    three test clips, A, B and C, lasted 40.1, 31.8 and 48.3 s with the timeline of T2.6.
+    Today, without the sound map but with the 600 ms pause after a sentence, they last
+    41.4, 33.0 and 49.5 s; with the map, 42.8, 35.7 and 50.7 s (docs/00, "Pendientes de
+    decidir"; docs/fase-0-informe.md §7). So `prototype` checks the final decision again
     with `sound`, as the rendered clip must still fit `min_seconds`-`max_seconds`.
 
     Args:

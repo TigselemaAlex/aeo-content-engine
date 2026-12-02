@@ -217,9 +217,11 @@ def check_path(
        = 600 / 30 = 20 px per frame on each axis, or as much as the faster edge of the
        face moved on that axis plus `ROUNDING_SLACK_PX`: keeping the face visible
        wins over the top speed (docs/03 §5.3). On a cut frame the camera jumps to the
-       face on purpose, so it is not checked. Decided by Alex in T2.7 (1 dec 2026):
-       on test clip C the face's right edge moved 21 px per frame and the window
-       followed it at 20.85 px.
+       face on purpose, so it is not checked. Decided by Alex in T2.7 (1 dec 2026),
+       when an earlier version of the timeline had the face's right edge of test clip
+       C move 21 px per frame and the window follow it at 20.85 px. With the current
+       clips the exception does not act: no move passes 20 px (largest 13, 13 and
+       20.0 px on A, B and C, docs/03 §5.7).
     3. Wobbles: the window center must not go a -> b -> a on consecutive frames, on
        either axis, unless a cut falls on the middle frame or the next one, or the
        middle frame is the peak of a smooth move: the center was already heading

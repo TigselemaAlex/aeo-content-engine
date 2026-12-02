@@ -326,10 +326,10 @@ def cut_frame_starts_ms(cut_frames: list[int], fps: int = 30) -> list[int]:
 ROUNDING_HOLD_PX = 1.0
 """The rounded center stays put while the exact center is closer than this to it.
 
-Rounding alone turned the bottom of a smooth turn into a 1 px blip: on test clip C the
-exact center went 1137.51 -> 1137.45 -> 1138.50 and the rounded one 1138 -> 1137 ->
-1138 (T2.7, decided by Alex on 1 dec 2026). Holding until the exact center is 1 px
-away gives 1138 -> 1138 -> 1138 -> 1140. 0.75 px, tried first, missed test clip A,
+Rounding alone turned the bottom of a smooth turn into a 1 px blip: on test clip C, at
+frame 1303, the exact center went 1139.56 -> 1139.47 -> 1139.50 and the rounded one
+1140 -> 1139 -> 1140 (T2.7, decided by Alex on 1 dec 2026; docs/03 §5.3). Holding until
+the exact center is 1 px away gives 1140 -> 1140 -> 1140. 0.75 px, tried first, missed test clip A,
 where a still camera moved 0.65 px and back (1238.10 -> 1238.75 -> 1237.50, rounded
 1238 -> 1239 -> 1238); 1 px worked on the 3 test clips. The held window can lag the
 exact path by almost 1 px (`face_at` rounds the face by up to 0.5 px more), so keeping
@@ -371,11 +371,12 @@ def _whole_start(
         >>> _whole_start(14.5, 952, 1080), _whole_start(13.5, 954, 1080)
         (14, 13)
 
-        Test clip C: the exact center 1137.45 alone rounds to 1137, but after 1138 it
-        is held (0.55 px away), and so is 1138.50; 1139.55 moves on, to 1140.
+        Test clip C, frame 1303: the exact center 1139.47 alone rounds to 1139, but after
+        1140 it is held (0.53 px away), and so is 1139.50 (0.50 px). A center 1 px or
+        more away, such as 1141.2, moves on.
 
-        >>> [_whole_start(c - 276, 552, 1920, 1138) + 276 for c in (1137.45, 1138.5, 1139.55)]
-        [1138, 1138, 1140]
+        >>> [_whole_start(c - 276, 552, 1920, 1140) + 276 for c in (1139.47, 1139.5, 1141.2)]
+        [1140, 1140, 1141]
     """
     exact = start + size / 2
     center = round(exact)

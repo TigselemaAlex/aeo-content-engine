@@ -190,12 +190,12 @@ def _exact_centers(monkeypatch: pytest.MonkeyPatch, centers: list[float]) -> Non
 def test_rounding_holds_the_center_until_it_moves_a_whole_pixel(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # Test clip C, frame 1313: alone, the rounding gives 1138 -> 1137 -> 1138.
-    _exact_centers(monkeypatch, [1137.51, 1137.45, 1138.50, 1139.55])
+    # Test clip C, frame 1303: alone, the rounding gives 1140 -> 1139 -> 1140.
+    _exact_centers(monkeypatch, [1139.56, 1139.47, 1139.50, 1141.20])
 
     path = camera_path(still_face(960, 133), FRAME_W, FRAME_H, duration_ms=133)
 
-    assert [center_x(keyframe) for keyframe in path.keyframes] == [1138, 1138, 1138, 1140]
+    assert [center_x(keyframe) for keyframe in path.keyframes] == [1140, 1140, 1140, 1141]
 
 
 def test_rounding_starts_over_on_a_cut(monkeypatch: pytest.MonkeyPatch) -> None:

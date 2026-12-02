@@ -298,7 +298,7 @@ La Fase 1 queda en 4 sprints (8 semanas) en lugar de las 4 a 5 semanas del resum
 4. Validar las reglas (rangos, duración 30–60 s, hook ≤ 3 s, sin cifras inventadas) y, si falla, un intento de reparación con los errores. *Resuelto: `check_decision` y una reparación como llamada nueva (`03` §4.3); el hook ≤ 3 s se mide en el clip ya cortado.*
 5. Probar con 3 momentos elegidos a mano.
 
-**Terminaste cuando:** Claude devuelve decisiones válidas para los 3 momentos sin intervención (experimento 6). *Cumplido: 3 momentos en 40,1 s, 31,8 s y 48,3 s (calculados sin mapa de sonido; los clips de la T2.7 duran 42,8, 35,7 y 50,7 s) (`03` §10).*
+**Terminaste cuando:** Claude devuelve decisiones válidas para los 3 momentos sin intervención (experimento 6). *Cumplido: 3 momentos en 40,1 s, 31,8 s y 48,3 s (con el timeline de la T2.6; la T2.7 sumó la pausa de 600 ms tras fin de frase y el mapa de sonido, y los clips duran 42,8, 35,7 y 50,7 s) (`03` §10).*
 
 ### T2.7 · Unir todo y medir
 `video` · `documentacion` · ~6 h
