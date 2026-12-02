@@ -116,6 +116,30 @@ if (/\/worker\/prompts\/.+\.j2$/.test(ruta)
     'cambiar el prompt, sube la version y corre worker/evals.');
 }
 
+// 8. El codigo no cita tareas del plan ni secciones de docs/ (docs/06 §9.1, 2 dic 2026).
+//    Solo mira el texto nuevo (Edit: new_string, Write: content), asi las citas
+//    viejas no bloquean hasta su limpieza.
+const esCodigo = /\/(worker\/(src|tests)|apps\/web\/src|supabase\/(migrations|tests))\//.test(ruta)
+  || /\/supabase\/seed\.sql$/.test(ruta);
+const textoNuevo = entrada?.tool_input?.new_string ?? entrada?.tool_input?.content ?? '';
+if (esCodigo && textoNuevo) {
+  // "step 1" alone is not checked: it also numbers the steps of an algorithm,
+  // and a plan step is always cited together with its task, which T\d.\d catches.
+  const cita = textoNuevo.match(/\bT\d\.\d+b?\b|docs\/0\d|`0\d` §|§\s?\d/);
+  if (cita) {
+    anota('sin citas', `el texto nuevo cita "${cita[0]}". El codigo no nombra tareas del plan ` +
+      'ni secciones de docs/: escribe el porque en una frase (docs/06 §9.1).');
+  }
+}
+
+// 9. El seed crea cuentas con contrasena publica: empieza abortando fuera de la base local.
+if (/\/supabase\/seed\.sql$/.test(ruta)
+    && !/only runs on the local Supabase database/.test(texto.split('\n').slice(0, 40).join('\n'))) {
+  anota('seed local', 'supabase/seed.sql debe empezar con la barrera que aborta si ' +
+    "app.settings.jwt_secret no es el de la pila local ('seed.sql only runs on the local " +
+    "Supabase database'): el archivo es publico y db reset --remote lo cargaria en la nube.");
+}
+
 if (problemas.length > 0) {
   process.stderr.write(
     `Reglas del Content Engine sin cumplir en ${ruta}:\n\n` +

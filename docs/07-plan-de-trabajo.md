@@ -338,10 +338,10 @@ La Fase 1 queda en 4 sprints (8 semanas) en lugar de las 4 a 5 semanas del resum
 **Qué vas a construir:** las primeras tablas del sistema.
 **Qué vas a aprender:** tipos enumerados, claves foráneas (columnas que apuntan a otra tabla) y por qué las versiones no se editan.
 
-1. Migración de tipos enumerados: `user_role`, `client_status`, `asset_kind`.
-2. Tablas `profiles`, `client_assignments`, `app_settings`.
-3. Tablas `clients`, `baseline_spec_versions`, `client_profile_versions`, `brand_assets`, `profile_examples`.
-4. `seed.sql`: un admin, un operador, un revisor, el cliente Guidepost y la primera versión de las reglas base. ✔ `supabase db reset` deja todo cargado.
+1. Migración de tipos enumerados: `user_role`, `client_status`, `asset_kind` y `piece_type` (lo usa `profile_examples`).
+2. Tabla `profiles`.
+3. Tablas `clients`, `baseline_spec_versions`, `client_profile_versions`, `brand_assets`, `profile_examples` y, al final, `client_assignments` y `app_settings`, que apuntan a las anteriores (orden por dependencias, decidido por Alex el 2 dic 2026).
+4. `seed.sql`: un admin, un operador, un revisor, el cliente Guidepost y la primera versión de las reglas base, con las 15 áreas. ✔ `supabase db reset` deja todo cargado.
 
 **Terminaste cuando:** las tablas y los datos de ejemplo se ven en el panel.
 
@@ -357,8 +357,9 @@ La Fase 1 queda en 4 sprints (8 semanas) en lugar de las 4 a 5 semanas del resum
 3. Instalar pgTAP y escribir la primera prueba: "un operador ve solo sus clientes". ✔ `supabase test db` pasa.
 4. Pruebas para el revisor de video y el admin.
 5. Prueba de que nadie puede escribir directo en las tablas.
+6. Pruebas pgTAP de lo que la base garantiza desde la T3.2: `update`, `delete` y `truncate` fallan en las dos tablas de versiones; un cliente no acepta como vigente la versión de otro; `status`/`archived_at` coherentes; un ejemplo es del historial o externo, nunca vacío ni los dos.
 
-**Terminaste cuando:** todas las pruebas de permisos pasan.
+**Terminaste cuando:** todas las pruebas de permisos y de integridad pasan.
 
 ### T3.4 · Funciones para guardar clientes y perfiles
 `base-de-datos` · ~8 h
@@ -367,7 +368,7 @@ La Fase 1 queda en 4 sprints (8 semanas) en lugar de las 4 a 5 semanas del resum
 1. `upsert_client` y `archive_client` (solo admin). ✔ Prueba: un operador recibe error.
 2. `save_profile_version`: crea la versión `n+1` y mueve la versión vigente. ✔ Prueba: dos guardados dejan versiones 1 y 2.
 3. `save_baseline_version`.
-4. `set_assignment`.
+4. `set_assignment`: rechaza usuarios `admin` (solo `operator` o `video_reviewer`).
 5. Pruebas pgTAP de cada función.
 
 **Terminaste cuando:** las funciones y sus pruebas pasan.
@@ -402,7 +403,7 @@ La Fase 1 queda en 4 sprints (8 semanas) en lugar de las 4 a 5 semanas del resum
 
 **Qué vas a construir:** la pantalla donde el admin edita la voz y el Edit Spec, con historial de versiones.
 
-1. Exportar los modelos Pydantic del spec a JSON Schema y generar los tipos de TypeScript y los esquemas zod (`pnpm gen`).
+1. Exportar los modelos Pydantic del spec a JSON Schema y generar los tipos de TypeScript y los esquemas zod (`pnpm gen`). ✔ Una prueba valida contra el esquema el `spec` de las reglas base v1 de `supabase/seed.sql` (escrito en la T3.2 sin esquema; por ejemplo, `export.video_codec` va como `"h264"` y `03` §2.3 escribe "H.264").
 2. Formulario de la voz (negocio, tono, palabras prohibidas, CTAs, glosario, autor).
 3. Formulario del Edit Spec por áreas, con estado confirmado o por confirmar en cada una. Empezar por las áreas que usa la Fase 1 (tono, CTAs, prohibido) y dejar el resto como JSON editable.
 4. Cargar el Edit Spec de Guidepost a mano desde `materials/`.
@@ -487,7 +488,7 @@ La Fase 1 queda en 4 sprints (8 semanas) en lugar de las 4 a 5 semanas del resum
 `base-de-datos` · ~6 h
 **Lee antes:** `02-modelo-de-datos.md` §4.4.
 
-1. Migración: `pieces`, `piece_versions`, `corrections`, con permisos por fila y pruebas.
+1. Migración: `pieces`, `piece_versions`, `corrections`, con permisos por fila y pruebas. En la misma migración, la clave foránea `profile_examples.piece_version_id → piece_versions`: la T3.2 creó la columna sin ella porque `piece_versions` todavía no existía (decidido por Alex, 2 dic 2026).
 2. Funciones `start_review`, `approve_piece`, `add_comment`, `save_manual_edit`.
 3. Activar Realtime en `pieces` y `piece_versions`.
 
@@ -612,6 +613,7 @@ Se planifican **cuando terminen la Fase 0 y la Fase 1**, con el mismo formato de
 - Logo en los clips de Guidepost (hoy ninguno, regla base "none") y la tarjeta final o CTA al cierre del clip (T2.7, `03` §5.4).
 - Valores del clip que decidió Alex midiendo, sin pedido de la agencia (T2.7, `03` §5.4, §5.6): el estilo del hook (Figtree Bold 60, caja negra, arriba, 0–3 s), el techo de −2,5 dBTP y CRF 20 `faster`.
 - Valores de los cortes ajustados a una sola grabación (T2.7, `03` §5.1): los del mapa de sonido (12 dB, 60 y 120 ms), `SOUND_REACH_MS` (500) y `SPILL_SILENCE_MS` (200), elegidos por el desarrollador; la pausa de 600 ms tras fin de frase y los 1000 y 300 ms de las cifras, decididos por Alex al oír los clips. Lista completa en `docs/fase-0-informe.md` §7. Revisar con los primeros videos reales de clientes.
+- Tope de gasto en IA por video por defecto: 5 USD (`app_settings`, T3.2, decidido por Alex). Sale de lo medido en clips (~0,38 USD por clip en el peor caso, ~2,3 USD los 6), sin medir todavía el texto, la transcripción ni las regeneraciones. Revisarlo con los costos reales del Sprint 5 y confirmarlo con la agencia.
 - Valores que no salen de la agencia: correcciones de subtítulo de como mucho 2 letras y la mitad de las letras para un término del glosario (T2.6, `03` §4.2). Confirmar que cuadran con lo que ellos consideran "solo ortografía".
 
 ## Cobertura de la Fase 1

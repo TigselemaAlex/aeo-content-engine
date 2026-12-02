@@ -343,33 +343,35 @@ Un docstring se escribe para que se entienda la función **sin abrir su código*
 
 **De dónde sale cada número.** Cada número que no sea obvio (0 o 1, por ejemplo, lo son) dice su origen, en una de estas tres formas:
 
-1. **Regla del producto:** cita el documento y la sección. Ejemplo: `zoom.max_scale of the Edit Spec (docs/03 §5.3)`.
+1. **Regla del producto:** dice qué regla es y de quién, con los nombres del producto, no los del documento donde está escrita. Ejemplo: `zoom.max_scale of the client's Edit Spec`, `agency rule: no sound effects`.
 2. **Cambio de unidades:** la cuenta con sus unidades. Ejemplo: `ms x 30 / 1000 -> frame (the mezzanine runs at 30 fps)`.
-3. **Valor elegido probando:** con qué se probó y qué pasó, diciendo sobre qué archivo y con qué medida (por ejemplo, el pico o el nivel medio de cada ventana): sin eso el número no se puede reproducir (30 nov 2026, T2.5: el "+8,9 dB" de una música de fondo y el "6,3 dB" del limitador no decían cómo se midieron). Ejemplo: `tuned on the test recording: without it the window changed direction 73 times in 33.5 s, with 5 % only 24 (docs/00)`.
+3. **Valor elegido probando:** con qué se probó y qué pasó, diciendo sobre qué archivo y con qué medida (por ejemplo, el pico o el nivel medio de cada ventana): sin eso el número no se puede reproducir (30 nov 2026, T2.5: el "+8,9 dB" de una música de fondo y el "6,3 dB" del limitador no decían cómo se midieron). Ejemplo: `tuned on the test recording: without it the window changed direction 73 times in 33.5 s, with 5 % only 24`.
 
 Si el agente no encuentra el origen en `docs/`, en el código o en las pruebas, lo pregunta. No lo inventa.
+
+**Sin tareas ni secciones de documentos (2 dic 2026).** Los comentarios, los docstrings y las migraciones explican su porqué por sí mismos. No citan tareas ni pasos del plan (`T2.5`, `step 1`) ni secciones de documentos (`docs/03 §5.3`), y no cuentan historia ("Before T2.5 the clip copied…"). Lo que se quería aclarar con la cita se escribe en el comentario, en una frase. `docs/` sigue siendo de donde el agente saca el origen de un número; lo que no se hace es citarlo. Motivo: el plan pasará a tickets y los documentos se reordenan, así que las citas envejecen y quedan apuntando a nada. Una frase que explica el porqué sigue siendo verdad mientras el código haga eso. Quién cambió algo y cuándo lo dicen el commit, el PR y `docs/progreso.md`. Las migraciones lo necesitan más que nadie, porque no se editan después de aplicadas. El código anterior a esta regla (unas 450 citas en el worker) se limpia en una tarea aparte (`00`, "Pendientes de decidir"); mientras tanto, lo que se toca se escribe con la regla nueva.
 
 **Fórmulas.** Se explican con la cuenta escrita paso a paso, usando los números de la grabación de prueba vigente y su tramo de referencia (`docs/00`, fila "Material de prueba"). Después va un *doctest*: una línea `>>>` que pytest ejecuta (`--doctest-modules` en `pyproject.toml`), así el ejemplo falla si la fórmula cambia. Los doctests van solo en código puro (`*/domain` y `shared/`); en adaptadores, `main.py` y `scripts/` el ejemplo va en prosa, sin `>>>`, porque leen disco, llaman a FFmpeg o a un proveedor. Y solo en el docstring de un módulo, una clase o una función: el de una constante no es su `__doc__` y pytest no lo ejecuta (26 nov 2026, T2.4).
 
 **`Raises:`** lista solo los errores que lanza la función, o los que deja pasar a propósito, y cuándo los lanza.
 
-**Ejemplo real** (`piece_types/clip/domain/camera_path.py`):
+**Ejemplo** (adaptado de `piece_types/clip/domain/camera_path.py`):
 
 ```python
 def crop_window_size(frame_w: int, frame_h: int, scale: float = 1.0) -> tuple[int, int]:
     """Return the width and height of the 9:16 crop window for a frame.
 
     The window takes the full frame height and a width of height x 9 / 16,
-    the shape of the vertical output video (1080x1920, docs/03 §5.3).
+    the shape of the vertical output video (1080x1920).
     A scale above 1 shrinks both sides by that factor, to zoom in.
     Both sides are rounded to the nearest even number because yuv420p
-    video stores color at half resolution and needs even sizes (docs/03 §5.3).
+    video stores color at half resolution and needs even sizes.
 
     Args:
         frame_w: Width of the mezzanine frame, in pixels.
         frame_h: Height of the mezzanine frame, in pixels.
         scale: Zoom factor. 1.0 is no zoom, 1.10 a cut bridge and 1.15 a full
-            zoom (Edit Spec `zoom.max_scale`, docs/03 §5.3).
+            zoom (`zoom.max_scale` of the client's Edit Spec).
 
     Returns:
         A `(width, height)` tuple in pixels, both even.

@@ -43,7 +43,7 @@ Criterio general: es un MVP para una sola agencia. Se diseña para **carga y fun
 | Módulo | Responsabilidad | Tablas propias (detalle en `02-modelo-de-datos.md`) |
 | --- | --- | --- |
 | `auth` | Usuarios, roles, asignaciones, configuración general de la app | `profiles`, `client_assignments`, `app_settings` |
-| `clients` | Clientes, perfil, Edit Spec versionado, recursos de marca | `clients`, `client_profile_versions`, `brand_assets`, `profile_examples`, `edit_spec_imports` |
+| `clients` | Clientes, perfil, Edit Spec versionado, recursos de marca | `clients`, `client_profile_versions`, `baseline_spec_versions`, `brand_assets`, `profile_examples`, `edit_spec_imports` |
 | `ingest` | Subida, validación, transcripción | `transcripts` (la fuente vive en `jobs`) |
 | `pipeline` | Trabajos, pasos, cola, reintentos | `jobs`, `job_steps` |
 | `pieces` | Tipos de pieza, generación, versiones, render | `pieces`, `piece_versions` |
