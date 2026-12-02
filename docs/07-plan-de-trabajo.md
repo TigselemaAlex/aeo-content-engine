@@ -324,7 +324,7 @@ La Fase 1 queda en 4 sprints (8 semanas) en lugar de las 4 a 5 semanas del resum
 ### T3.1 · Supabase en tu computadora
 `base-de-datos` · `preparacion` · ~4 h
 
-1. `supabase init` y `supabase start`. ✔ Se abre el panel local (Studio) en el navegador.
+1. `supabase init` y `supabase start`; en `supabase/config.toml`, apagar Storage, Edge Functions y Analytics y desactivar el registro (`00`, fila "Supabase en local"). ✔ Se abre el panel local (Studio) en el navegador.
 2. Recorrer el panel: tablas, autenticación, editor de SQL.
 3. Crear tu primera migración con una tabla de prueba y aplicarla con `supabase db reset`. ✔ La tabla aparece en el panel.
 4. Borrar esa migración de prueba.
@@ -380,7 +380,7 @@ La Fase 1 queda en 4 sprints (8 semanas) en lugar de las 4 a 5 semanas del resum
 **Qué vas a aprender:** App Router, Server Components, el cliente de Supabase en servidor y navegador, y shadcn/ui.
 
 1. Crear `apps/web` con Next.js, TypeScript estricto y Tailwind. Instalar shadcn/ui.
-2. Configurar el cliente de Supabase para servidor, navegador y middleware (el código que revisa la sesión en cada página).
+2. Configurar el cliente de Supabase para servidor, navegador y middleware (el código que revisa la sesión en cada página). Antes, decidir qué par de claves se usa: la CLI entrega `PUBLISHABLE_KEY`/`SECRET_KEY` y también `ANON_KEY`/`SERVICE_ROLE_KEY` (`00`, "Pendientes de decidir").
 3. Página de login con el formulario de shadcn. ✔ Entras con el usuario del seed.
 4. Layout con menú según el rol (el admin ve "Admin", el operador no).
 5. Generar los tipos de la base: `supabase gen types`. ✔ El editor autocompleta los nombres de las tablas.

@@ -47,6 +47,8 @@ Para el detalle que no esta en `CLAUDE.md`: la skill `arquitectura` (flujo, esta
 
 Cuando se cumpla el "**terminaste cuando**" del documento, el cierre sigue **este orden fijo** (decidido el 30 nov 2026, `docs/00`, fila "Modelos y orden de los agentes"). Cada agente se lanza **una sola vez**; el `documentador` nunca va antes del revisor ni en paralelo con el, porque cada cambio de codigo posterior le obliga a otra pasada completa (T2.5: 3 pasadas, ~725k tokens).
 
+**Tarea sin codigo del producto** (solo configuracion o `docs/`, como la T3.1 con `supabase/config.toml`): se saltan los pasos 2, 3, 5 y el `explicador` del 6, sin preguntar; quedan `pnpm lint` y `pnpm test` en verde, `guardian-de-docs` y los pasos 7 a 11, y la linea de progreso dice "sin codigo del producto: sin revisor, documentador ni explicador" (2 dic 2026, indicado por Alex en la T3.1).
+
 1. **Codigo terminado (lo haya escrito Alex o Claude) y `pnpm lint` y `pnpm test` en verde** en la raiz (hoy cubren el worker); el CI repite lo mismo en el PR y no deja fusionar si falla. Unica excepcion hasta el paso 5: errores `D1` de Ruff (docstrings que faltan), que son el trabajo del `documentador`; el hook de cierre tampoco los cuenta (2 dic 2026).
 2. **`revisor-de-codigo`, una vez**, con el rango `main...HEAD`. Revisa igual en los dos modos.
 3. **Arreglos** de sus hallazgos, hechos por quien programa en el modo de la tarea, y `pnpm lint` y `pnpm test` otra vez en verde (con la misma excepcion `D1`). Desde aqui el codigo no cambia; si hiciera falta, vuelve al paso 2 antes de seguir.
