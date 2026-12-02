@@ -80,6 +80,11 @@ Los estados de trabajo y pieza son los de `01-arquitectura.md` §5. `piece_type`
 
 Convenciones: `id uuid primary key default gen_random_uuid()`, `created_at timestamptz default now()`, nombres en inglés y en plural. La columna **Fase** indica cuándo se crea la tabla.
 
+Integridad en la base (2 dic 2026, hallazgos del revisor en la T3.2), porque el worker, el seed y Studio escriben sin pasar por las `rpc`:
+- **Una columna que debe apuntar a una fila del mismo cliente** (la versión vigente, la versión congelada de un trabajo, una pieza de ese cliente) usa una clave foránea compuesta `(client_id, x_id) → tabla (client_id, id)`, con `unique (client_id, id)` en la tabla de destino. Una clave simple solo comprueba que la fila exista.
+- **Una tabla inmutable** lleva dos triggers: `before update or delete` (por fila) y `before truncate` (por sentencia), porque vaciar la tabla se salta los de fila.
+- Cada una de estas garantías lleva su prueba pgTAP.
+
 ### 4.1 Usuarios y acceso
 
 **`profiles`** · Fase 1 · un registro por usuario de Supabase Auth
@@ -98,10 +103,10 @@ Convenciones: `id uuid primary key default gen_random_uuid()`, `created_at times
 | Columna | Tipo | Notas |
 | --- | --- | --- |
 | `client_id` | uuid → clients | PK compuesta |
-| `user_id` | uuid → profiles | PK compuesta. Solo usuarios `operator` o `video_reviewer` |
+| `user_id` | uuid → profiles | PK compuesta. Solo usuarios `operator` o `video_reviewer`: lo valida la `rpc` `set_assignment` (un `check` no puede leer `profiles.role`) |
 | `created_by` | uuid → profiles | |
 
-Un cliente puede tener varios operadores y un operador varios clientes. El admin no necesita asignación: ve todo.
+Un cliente puede tener varios operadores y un operador varios clientes. El admin no necesita asignación: ve todo. Índice `(user_id)` para los permisos por fila (§7).
 
 **`app_settings`** · Fase 1 · una sola fila con valores por defecto
 
@@ -109,11 +114,13 @@ Un cliente puede tener varios operadores y un operador varios clientes. El admin
 | --- | --- | --- |
 | `id` | int PK | siempre `1` (check) |
 | `default_piece_mix` | jsonb | `{"clip":6,"carousel":4,"post":6,"blog":1,"newsletter":1,"quote":2}` |
-| `default_cost_cap_per_video_usd` | numeric(10,2) | tope por defecto (RNF-05) |
+| `default_cost_cap_per_video_usd` | numeric(10,2) | tope por defecto (RNF-05): 5 USD (`00`, fila "Tope de costo") |
 | `source_retention_days` | int | 90 por defecto (RNF-06) |
 | `share_link_days` | int | 30 por defecto (vencimiento del link compartible) |
 | `current_baseline_version_id` | uuid → baseline_spec_versions | reglas base vigentes |
 | `updated_by`, `updated_at` | | |
+
+La migración inserta la fila única con los valores por defecto, para que exista en toda base; `current_baseline_version_id` queda vacío hasta que se guarda la primera versión de las reglas base (en local, el seed).
 
 ### 4.2 Clientes y perfil
 
@@ -124,12 +131,12 @@ Un cliente puede tener varios operadores y un operador varios clientes. El admin
 | `name` | text | |
 | `status` | `client_status` | archivar en vez de borrar (RF-02) |
 | `output_language` | text | `en-US` por defecto ("idioma del perfil del cliente") |
-| `post_platforms` | text[] | `linkedin`, `facebook`, `x` ("según el cliente") |
-| `blog_platform` | text | `shopify` o `wordpress` (formato del HTML del blog) |
+| `post_platforms` | text[] | solo `linkedin`, `facebook`, `x` (check); `{}` por defecto ("según el cliente") |
+| `blog_platform` | text, null | solo `shopify` o `wordpress` (check; formato del HTML del blog) |
 | `piece_mix` | jsonb, null | mix propio; `null` = el de `app_settings` |
-| `cost_cap_per_video_usd` | numeric, null | tope propio; `null` = el de `app_settings` |
-| `video_review_enabled` | boolean | etapa del revisor de video (RF-15) |
-| `broll_enabled` | boolean | P1 |
+| `cost_cap_per_video_usd` | numeric(10,2), null | tope propio, mayor que 0 (check); `null` = el de `app_settings` |
+| `video_review_enabled` | boolean | etapa del revisor de video (RF-15); `false` por defecto |
+| `broll_enabled` | boolean | P1; `false` por defecto |
 | `current_profile_version_id` | uuid → client_profile_versions | la versión vigente |
 | `archived_at` | timestamptz | |
 
@@ -148,7 +155,10 @@ Un cliente puede tener varios operadores y un operador varios clientes. El admin
 | `created_by` | uuid → profiles | |
 
 Reglas:
-- **Inmutable:** no se actualiza ni se borra. Editar el perfil crea la versión `n+1` y mueve `clients.current_profile_version_id`.
+- **Inmutable:** no se actualiza ni se borra. Editar el perfil crea la versión `n+1` y mueve `clients.current_profile_version_id`. Un trigger `before update or delete` (por fila) y otro `before truncate` (vaciar la tabla, que se salta los de fila) lo hacen fallar siempre, también con permisos completos (worker, seed, Studio); lo mismo en `baseline_spec_versions` (T3.2, decidido por Alex el 2 dic 2026).
+- **La versión vigente es del mismo cliente:** `clients (id, current_profile_version_id)` es una clave foránea compuesta hacia `client_profile_versions (client_id, id)`, con `unique (client_id, id)` en la tabla de versiones. Un cliente no puede apuntar a la versión de otro, venga de donde venga la escritura (T3.2, hallazgo del revisor).
+- `source_import_id` y `source_rule_id` reciben su clave foránea cuando existan `edit_spec_imports` y `rule_proposals` (Fase 3).
+- `clients`: `status = 'archived'` exige `archived_at`, y un cliente activo no lo tiene (check).
 - **Volver atrás** crea una versión nueva copiando una anterior (`source = 'rollback'`), así el historial nunca se pierde.
 - "Ver qué cambió" se calcula comparando dos versiones en la app.
 
@@ -196,7 +206,7 @@ Inmutable, igual que las versiones del perfil. La vigente es `app_settings.curre
 | `metadata` | jsonb | dimensiones, duración, etc. |
 | `archived_at` | timestamptz | |
 
-Inmutable: un logo nuevo es un registro nuevo. Así una versión vieja del perfil sigue apuntando al logo que usaba.
+Inmutable salvo `archived_at`: un logo nuevo es un registro nuevo. Así una versión vieja del perfil sigue apuntando al logo que usaba. No lleva trigger (a diferencia de las versiones), porque `archived_at` sí cambia; las `rpc` solo actualizan esa columna.
 
 **`profile_examples`** · Fase 1 · "ejemplos de piezas aprobadas en el pasado"
 
@@ -204,7 +214,7 @@ Inmutable: un logo nuevo es un registro nuevo. Así una versión vieja del perfi
 | --- | --- | --- |
 | `client_id` | uuid → clients | |
 | `piece_type` | `piece_type` | Claude recibe ejemplos del mismo tipo |
-| `piece_version_id` | uuid, null → piece_versions | si se marcó desde el historial |
+| `piece_version_id` | uuid, null → piece_versions | si se marcó desde el historial. Sin clave foránea hasta que exista `piece_versions`: la agrega la migración de la T5.1 |
 | `external_content` | jsonb, null | si el admin pega o sube un ejemplo externo |
 | `note` | text | por qué es buen ejemplo |
 | `created_by` | uuid → profiles | siempre un admin |
@@ -513,7 +523,7 @@ Next.js llama estas funciones con la sesión del usuario (`supabase.rpc(...)`). 
 | `save_profile_version(client_id, voice, edit_spec, note)` | admin | Nueva versión del perfil | RF-02 |
 | `save_baseline_version(spec, note)` | admin | Nueva versión de las reglas base | RF-02 |
 | `upsert_client(...)`, `archive_client(id)` | admin | Clientes | RF-02 |
-| `set_assignment(client_id, user_id, assigned)` | admin | Asignaciones | RF-01 |
+| `set_assignment(client_id, user_id, assigned)` | admin | Asignaciones; rechaza usuarios `admin` (solo `operator` o `video_reviewer`) | RF-01 |
 | `mark_example(piece_version_id, note)` / `remove_example(id)` | admin | Ejemplos del perfil | Perfil |
 | `decide_rule(rule_id, accept)` | admin | Acepta o rechaza; si acepta, nueva versión del perfil | RF-17 |
 | `retry_job(job_id)` / `retry_piece(piece_id)` | operador asignado, admin | Vuelve a crear los pasos desde el que falló | RNF-03 |
@@ -538,7 +548,7 @@ Tablas en la publicación `supabase_realtime`: `jobs`, `pieces`, `piece_versions
 
 | Tabla | Índice | Para |
 | --- | --- | --- |
-| `client_assignments` | `(user_id)` | RLS |
+| `client_assignments` | `(user_id)` (creado en la T3.2, con la tabla) | RLS |
 | `jobs` | `(client_id, created_at desc)`, `(status)` | historial, panel |
 | `pieces` | `(job_id)`, `(client_id, piece_type)` | revisión, ejemplos |
 | `piece_versions` | `(piece_id, version desc)` | |

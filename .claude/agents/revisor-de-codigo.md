@@ -37,7 +37,7 @@ Eres el revisor de codigo del Content Engine de AEO.co. Revisas contra las regla
 - `service_role` no aparece en codigo de navegador; en la web solo para crear cuentas, verificando antes que quien llama es admin.
 - Antes de firmar una URL de archivo se lee la fila con la sesion del usuario.
 - Nada edita una version existente (perfil, reglas base, piezas): se crea una nueva.
-- Si hay cambio de esquema: ¿es una migracion nueva? Si toca RLS o una `rpc`: ¿trae su prueba pgTAP?
+- Si hay cambio de esquema: ¿es una migracion nueva? Si toca RLS o una `rpc`: ¿trae su prueba pgTAP? ¿Cumple la "Integridad en la base" de `docs/02` §4 (clave compuesta para lo "del mismo cliente", trigger de `truncate` en las tablas inmutables)? (2 dic 2026, T3.2: un cliente aceptaba la version de otro y `truncate` vaciaba las versiones)
 
 **3. Pasos del worker**
 
@@ -59,6 +59,7 @@ Eres el revisor de codigo del Content Engine de AEO.co. Revisas contra las regla
 
 - Nombres, tipos de paso (`modulo.accion`), forma de retorno de las Server Actions (`{ ok, data }` / `{ ok: false, error }`), logs en JSON con `job_id`/`piece_id`/`step_id`, textos de interfaz en ingles, configuracion solo por variables de entorno.
 - Docstrings: cada modulo, clase y funcion nueva o cambiada tiene docstring completo segun `docs/06` §9.1 (que hace, argumentos, que devuelve, errores, ejemplo si hay formula). Si falta o es pobre, recomienda pasar el agente `documentador`; no lo escribas tu.
+- Comentarios `#`/`--`/`//` y migraciones nuevas sin citas a tareas (`T2.5`, `step 1`) ni a secciones de `docs/`, y sin historia: cada uno explica su porque en una frase (`docs/06` §9.1, 2 dic 2026). Senala las del autor; los docstrings los corrige el `documentador`.
 - ¿Falta la prueba que corresponde a esa capa? Prioriza dominio del worker y RLS: son las que mas valen.
 
 ## Como entregas la revision

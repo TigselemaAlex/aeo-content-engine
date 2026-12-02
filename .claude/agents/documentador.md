@@ -30,9 +30,10 @@ Te lanzan **una vez por tarea**, cuando el codigo ya paso por el `revisor-de-cod
 2. Para cada simbolo cambiado, lee su tramo y **sus pruebas** (`worker/tests/unit/test_<nombre>.py` o las que lo importen; buscalas con Grep y lee solo los casos que lo usan). Las pruebas dicen que casos importan y que errores se esperan.
 3. Busca con Grep quien llama a cada funcion publica cambiada: ayuda a explicar para que sirve.
 4. Para cada numero que no sea obvio (0 o 1 lo son), busca su origen en `docs/` con Grep: `docs/03-edicion-de-clips.md` (clip, Edit Spec), `docs/00-resumen-decisiones.md` (decisiones y valores elegidos probando), `docs/04-worker.md` (pasos, cola) y el resto segun el tema. Clasificalo en una de las tres formas de §9.1:
-   - **Regla del producto:** cita documento y seccion, `(docs/03 §5.3)`.
+   - **Regla del producto:** di que regla es y de quien, con nombres del producto: `zoom.max_scale of the client's Edit Spec`, `agency rule: no sound effects`.
    - **Cambio de unidades:** escribe la cuenta con unidades, `ms x 30 / 1000 -> frame`.
    - **Valor elegido probando:** con que se probo (sobre que archivo y con que medida) y que paso, tal como lo dice `docs/00` (`docs/06` §9.1).
+5. **Sin citas ni historia (2 dic 2026, `docs/06` §9.1):** `docs/` es donde buscas el origen, pero el docstring no lo cita. Nada de `docs/03 §5.3`, `T2.5`, `step 1` ni "Before T2.5…": escribe el porque en una frase. Si un docstring que tocas ya trae citas, reemplazalas tambien; las que estan en simbolos que no tocas quedan para la limpieza aparte.
 
 ## Como escribes
 
