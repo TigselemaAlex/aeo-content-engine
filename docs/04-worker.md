@@ -172,8 +172,8 @@ Los archivos (MP4, PNG, JSON) se suben **antes** de la transacción, con claves 
 | `clip.decide` | io | JSON de decisiones de edición (doc 03 §4); el copy del post del clip no sale de aquí por ahora (decisión de Alex, T2.6) | 3 | 3 min | 2 |
 | `clip.extract` | cpu | Timeline + intermedio (doc 03 §5.1–5.2) | 3 | 10 min | 2 |
 | `clip.analyze` | cpu | Caras y keyframes de recorte (doc 03 §5.3) | 3 | 10 min | 2 |
-| `clip.compose` | cpu | Overlays + render final con el audio a −14 LUFS: mide el intermedio y aplica ganancia fija + limitador a −2 dBTP, AAC 256 kbps (doc 03 §5.4–5.6) | 2 | 15 min | 2 |
-| `clip.verify` | cpu | Verificación y vista previa, con las 4 comprobaciones de audio (doc 03 §5.7) | 2 | 5 min | 2 |
+| `clip.compose` | cpu | Overlays + render final con el audio a −14 LUFS: mide el intermedio y aplica ganancia fija + limitador a −2,5 dBTP (−2 hasta la T2.7), AAC 256 kbps; subtítulos y hook como dos capas ASS; H.264 CRF 20 `faster` (doc 03 §5.4–5.6) | 2 | 15 min | 2 |
+| `clip.verify` | cpu | Verificación y vista previa: las comprobaciones de tamaño, camino, audio, subtítulos y hook (23 desde la T2.7, doc 03 §5.7) | 2 | 5 min | 2 |
 | `validate` | io | Revisión automática de la pieza (verificación de citas en la Fase 1; completa en la Fase 3) | 3 | 3 min | 1 / 3 |
 | `deliver` | cpu | Arma el ZIP ordenado por formato y crea el link compartible | 3 | 15 min | 1 |
 | `notify` | io | ClickUp y Slack | 5 | 1 min | 3 |

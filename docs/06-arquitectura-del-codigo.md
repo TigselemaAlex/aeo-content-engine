@@ -186,13 +186,13 @@ worker/
     │   ├── post/  blog/  newsletter/  quote/  carousel/
     │   └── clip/
     │       ├── steps/                # decide, extract, analyze, compose, verify
-    │       └── domain/               # timeline, faces, camera_path, sendcmd, path_checks, verify, captions_ass, caption_checks, loudness, audio_checks, render_plan, ffmpeg_args, decision, decision_rules, decide_prompt, clip_spec (T2.6)
+    │       └── domain/               # timeline, faces, camera_path, sendcmd, path_checks, verify, captions_ass, caption_checks, loudness, audio_checks, render_plan, ffmpeg_args, decision, decision_rules, decide_prompt, clip_spec (T2.6), sound, hook_ass (T2.7)
     └── adapters/
         ├── db/                       # psycopg: repositorios y la cola
         ├── llm/anthropic.py
         ├── transcription/assemblyai.py
         ├── storage/s3.py
-        └── media/                    # ffmpeg.py (también mide el loudness), libass.py (subtítulos: copiar, medir, leer el registro), clip_probe.py (video y audio del clip), mediapipe_faces.py (pyright basic), face_preview.py, playwright_render.py
+        └── media/                    # ffmpeg.py (también mide el loudness), libass.py (subtítulos: copiar, medir, leer el registro), clip_probe.py (video y audio del clip), mediapipe_faces.py (pyright basic), face_preview.py, sound_levels.py (niveles del audio cada 10 ms, T2.7), playwright_render.py
 ```
 
 ### 5.2 Reglas de dependencia

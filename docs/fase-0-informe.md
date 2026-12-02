@@ -4,7 +4,7 @@
 
 **Pregunta de la Fase 0** (`03` §10): ¿el pipeline propio produce clips aceptables con videos reales antes de construir la app?
 
-**Respuesta corta: sí, con una salvedad.** Un solo comando (`prototype`) va de la grabación al clip final en 1,5–2,5 min, y los 3 clips de prueba pasan 22 de 23 comprobaciones automáticas (el aviso que queda es conocido y depende del encuadre de la grabación). Alex los vio en el celular y quedaron bien ("Ya suena bien"). La salvedad: **todos los problemas de cortes que se oyeron vinieron de los tiempos de palabra de AssemblyAI**, no de las decisiones de Claude. Se corrigieron con reglas que miran el sonido real, probadas con una sola grabación. Para la Fase 1 se propone alinear cada palabra con el audio antes de cortar (§6).
+**Respuesta corta: sí, con una salvedad.** Un solo comando (`prototype`) va de la grabación al clip final en 1–2,5 min (63–141 s según la carga de la computadora), y los 3 clips de prueba pasan 22 de 23 comprobaciones automáticas (el aviso que queda es conocido y depende del encuadre de la grabación). Alex los vio en el celular y quedaron bien ("Ya suena bien"). La salvedad: **todos los problemas de cortes que se oyeron vinieron de los tiempos de palabra de AssemblyAI**, no de las decisiones de Claude. Se corrigieron con reglas que miran el sonido real, probadas con una sola grabación. Para la Fase 1 se propone alinear cada palabra con el audio antes de cortar (§6).
 
 Falta un paso del entregable de `03` §10: la comparación lado a lado con la muestra aprobada del 5 nov. Queda **pendiente con la agencia** (§7).
 
@@ -69,7 +69,7 @@ Medidos en la computadora del desarrollador con las decisiones guardadas. La car
 | **Total** | **99** | **90** | **130** |
 | Otras corridas | 71–107 | 63–90 | 90–141 |
 
-- **Sin verify:** 37–57 s por clip.
+- **Sin verify:** 43–63 s por clip en la corrida de la tabla (37–57 s en otras corridas).
 - **Con Claude** (si el momento no trae decisión guardada) hay que sumar 19–33 s (medido en la T2.6).
 - **Lo que se puede acelerar:** *verify* es más de la mitad del tiempo, porque compara cada fotograma con su ventana; en producción podría comparar una muestra (`03` §9 ya lo proponía). "Leer el intermedio" (9–16 s) se usa solo para saber su tamaño, que `probe_video` da sin decodificarlo.
 
@@ -188,7 +188,7 @@ Otra lección: **las comprobaciones no oyen.** Los 3 clips pasaban las comprobac
 - `measure_sound_levels` carga todo el audio en memoria: pico de 19,8 MB en los 198 s de la grabación, unos 360 MB por hora.
 - Las comprobaciones del hook miden `hook.ass` dibujado aparte: no ven un hook que falte en el clip (lo cubre una prueba de integración). Un hook que necesite 3 líneas recién se descubre en "hook clear of face", después del render.
 - La regla nueva de saltos acepta un movimiento de más de 20 px si la cara se movió lo mismo: si la detección de cara da un salto falso de un fotograma, la ventana lo sigue y la comprobación no lo marca.
-- Valores elegidos por el desarrollador o probando con una sola grabación: `SOUND_REACH_MS` (500), `SPILL_SILENCE_MS` (200), el umbral de 12 dB, los 60 y 120 ms del mapa, los 600 ms tras fin de frase y los 3 fotogramas de `TURN_LOOKBACK_FRAMES`.
+- Valores elegidos por el desarrollador o probando con una sola grabación: `SOUND_REACH_MS` (500), `SPILL_SILENCE_MS` (200), los 12 dB, 60 ms y 120 ms del mapa (elegidos entre 27 combinaciones probadas con esta grabación) y los 3 fotogramas de `TURN_LOOKBACK_FRAMES`. Los 600 ms tras fin de frase, el umbral de 1 s y los 1000 y 300 ms de las cifras los decidió Alex al oír los clips, también con esta sola grabación.
 - Aviso de zona segura en los 3 clips: con la grabación en primer plano los subtítulos, debajo de la cara, caen en la zona de botones (`03` §11, ya conocido desde la T2.4).
 
 **Lo que encontró la revisión de código y se arregló** (sin cambiar los 3 clips: sus timelines, palabras de subtítulos y zooms salen idénticos):

@@ -279,7 +279,7 @@ La Fase 1 queda en 4 sprints (8 semanas) en lugar de las 4 a 5 semanas del resum
 **Qué vas a aprender:** qué es el "volumen percibido" (LUFS) y cómo FFmpeg lo mide y lo ajusta.
 
 1. Medir el volumen del audio actual con FFmpeg.
-2. Normalizarlo a −14 LUFS en dos pasadas (primero mide, después ajusta). *Resuelto en la T2.5: dentro de `compose`, ganancia fija con lo medido en el intermedio + limitador de picos a −2 dBTP, AAC a 256 kbps (`03` §5.6).*
+2. Normalizarlo a −14 LUFS en dos pasadas (primero mide, después ajusta). *Resuelto en la T2.5: dentro de `compose`, ganancia fija con lo medido en el intermedio + limitador de picos a −2 dBTP (−2,5 desde la T2.7), AAC a 256 kbps (`03` §5.6).*
 3. Verificar el resultado midiendo de nuevo. ✔ Entre −15 y −13. *`verify-clip` lo mide con `ebur128`, junto con el pico (≤ −1 dBTP) y el corrimiento (`03` §5.7).*
 4. Guidepost no usa efectos de sonido: confirmar que no se agrega nada. *Se mide: `verify-clip` compara el audio del clip con el del intermedio en ventanas de 100 ms (`03` §5.7).*
 
@@ -298,7 +298,7 @@ La Fase 1 queda en 4 sprints (8 semanas) en lugar de las 4 a 5 semanas del resum
 4. Validar las reglas (rangos, duración 30–60 s, hook ≤ 3 s, sin cifras inventadas) y, si falla, un intento de reparación con los errores. *Resuelto: `check_decision` y una reparación como llamada nueva (`03` §4.3); el hook ≤ 3 s se mide en el clip ya cortado.*
 5. Probar con 3 momentos elegidos a mano.
 
-**Terminaste cuando:** Claude devuelve decisiones válidas para los 3 momentos sin intervención (experimento 6). *Cumplido: 3 momentos en 40,1 s, 31,8 s y 48,3 s (`03` §10).*
+**Terminaste cuando:** Claude devuelve decisiones válidas para los 3 momentos sin intervención (experimento 6). *Cumplido: 3 momentos en 40,1 s, 31,8 s y 48,3 s (calculados sin mapa de sonido; los clips de la T2.7 duran 42,8, 35,7 y 50,7 s) (`03` §10).*
 
 ### T2.7 · Unir todo y medir
 `video` · `documentacion` · ~6 h
@@ -306,7 +306,7 @@ La Fase 1 queda en 4 sprints (8 semanas) en lugar de las 4 a 5 semanas del resum
 
 **Qué vas a construir:** un solo comando que va del video al clip final, y el informe de la Fase 0.
 
-1. Comando `prototype` que encadena: decisión de Claude → timeline → corte → caras → camino → subtítulos → composición (que desde la T2.5 normaliza el audio, `03` §5.6). Los pasos ya existen como comandos sueltos (`decide-clip` desde la T2.6, `cut`, `detect-faces`, `camera-path`, `captions`, `compose --captions`, `verify-clip --captions`); `prototype` los llama en orden: primero `decide-clip`, cuya `EditDecision` da los tramos, los `extra_cuts`, las `keep_pauses` y los zooms (`decision_timeline` arma el timeline); no hay copy que pasar (`05` §3.7). Las palabras `caption_keyword` de Claude (T2.6) se pasan a `captions --highlight keywords --keyword-word` si el spec usa ese modo (Guidepost usa `word`, `03` §5.4).
+1. Comando `prototype` que encadena: decisión de Claude → timeline → corte → caras → camino → subtítulos → composición (que desde la T2.5 normaliza el audio, `03` §5.6). Los pasos ya existen como comandos sueltos (`decide-clip` desde la T2.6, `cut`, `detect-faces`, `camera-path`, `captions`, `compose --captions`, `verify-clip --captions`); `prototype` los llama en orden: primero `decide-clip`, cuya `EditDecision` da los tramos, los `extra_cuts`, las `keep_pauses` y los zooms (`decision_timeline` arma el timeline); no hay copy que pasar (`05` §3.7). Las palabras `caption_keyword` de Claude (T2.6) se pasan a `captions --highlight keywords --keyword-word` si el spec usa ese modo (Guidepost usa `word`, `03` §5.4). *Resuelto: `prototype` además mide el mapa de sonido del original antes del timeline, vuelve a validar la decisión final, dibuja el hook y corre las 23 comprobaciones (`03` §5.1, §5.7, §10).*
 2. Agregar el logo y el texto del hook si el spec lo pide. *Resuelto: hook como ASS aparte arriba de la cara, 0–3 s (`03` §5.4); sin logo (regla base "none").*
 3. Medir cuánto tarda cada parte y fijar el CRF y el preset definitivos del clip (hasta la T2.7, 18 y `veryfast`, sin medir). ✔ Menos de 3 min por clip (experimento 7). *Resuelto: 63–141 s por clip; CRF 20, preset `faster` (`03` §5.6, §9).*
 4. Generar 3 clips y verlos en el celular, junto a la muestra aprobada. *Resuelto: Alex vio los 3 clips; los cortes se ajustaron al sonido real (`03` §5.1). La comparación con la muestra del 5 nov queda pendiente con la agencia (abajo).*
@@ -610,7 +610,8 @@ Se planifican **cuando terminen la Fase 0 y la Fase 1**, con el mismo formato de
 - El copy del post de cada clip: `clip_decide` v1 no lo devuelve (T2.6). Confirmar quién lo escribe y cuándo (`05` §3.7).
 - La comparación lado a lado de los 3 clips de la Fase 0 con la muestra aprobada del 5 nov (T2.7, `03` §10): se compararon con la lista de control de Guidepost y las reglas base.
 - Logo en los clips de Guidepost (hoy ninguno, regla base "none") y la tarjeta final o CTA al cierre del clip (T2.7, `03` §5.4).
-- Valores del clip que eligió el desarrollador o salieron de una sola grabación (T2.7, `03` §5.1, §5.4, §5.6): el estilo del hook (Figtree Bold 60, caja negra, arriba, 0–3 s), el techo de −2,5 dBTP y CRF 20 `faster`; no vienen de la agencia.
+- Valores del clip que decidió Alex midiendo, sin pedido de la agencia (T2.7, `03` §5.4, §5.6): el estilo del hook (Figtree Bold 60, caja negra, arriba, 0–3 s), el techo de −2,5 dBTP y CRF 20 `faster`.
+- Valores de los cortes ajustados a una sola grabación (T2.7, `03` §5.1): los del mapa de sonido (12 dB, 60 y 120 ms), `SOUND_REACH_MS` (500) y `SPILL_SILENCE_MS` (200), elegidos por el desarrollador; la pausa de 600 ms tras fin de frase y los 1000 y 300 ms de las cifras, decididos por Alex al oír los clips. Lista completa en `docs/fase-0-informe.md` §7. Revisar con los primeros videos reales de clientes.
 - Valores que no salen de la agencia: correcciones de subtítulo de como mucho 2 letras y la mitad de las letras para un término del glosario (T2.6, `03` §4.2). Confirmar que cuadran con lo que ellos consideran "solo ortografía".
 
 ## Cobertura de la Fase 1
