@@ -46,7 +46,7 @@ Los 3 clips de prueba se hicieron con las decisiones que Claude dio en la T2.6 (
 | 2 | Encuadre 16:9 → 9:16: cara completa, sin temblores | **Cumplido** (T2.2–T2.3, ajustado en la T2.7) | 0 fotogramas con la cara afuera en los 3 clips. En la T2.7 aparecieron temblores de 1 px por redondeo; se arreglaron con histéresis de 1 px (§4) |
 | 3 | Zooms y puentes con recorte variable (`sendcmd`) | **Cumplido en la T2.3** | `sendcmd` sobre `crop` con `exact=1`; el plan B (PyAV) no hizo falta |
 | 4 | Subtítulos Figtree, naranja sobre negro, resaltado por palabra | **Cumplido en la T2.4** | Sincronía ≤ ½ fotograma (16,7 ms), 0 fotogramas sobre la cara |
-| 5 | Audio a −14 LUFS, sin efectos de sonido | **Cumplido en la T2.5**, techo ajustado en la T2.7 | Con 7 clips el techo de −2 dBTP no alcanzaba; con −2,5 pasan los 7 (§5) |
+| 5 | Audio a −14 LUFS, sin efectos de sonido | **Cumplido en la T2.5**, techo ajustado en la T2.7 | Con 7 clips de la grabación (A, B, C y otros 4 momentos) el techo de −2 dBTP no alcanzaba; con −2,5 pasan los 7 (§5) |
 | 6 | JSON de decisiones de Claude sobre 3 momentos | **Cumplido en la T2.6** | JSON válido sin intervención en A, B y C; B necesitó una reparación |
 | 7 | Tiempo por clip ≤ 3 min | **Cumplido en la T2.7** | 63–141 s por clip con todas las comprobaciones (§3) |
 
@@ -147,7 +147,7 @@ Todas tomadas por Alex sobre los clips o las mediciones; quedan en `docs/00` y e
 | Hook en pantalla | Figtree Bold 60, blanco #FFFFFF, `keywords` en naranja #FF7B2A, caja negra, arriba desde y = 160, de 0 a 3 s | Opción 1 de las mostradas sobre fotogramas reales. Medido: caja en y = 160–313, a 33–85 px de la cara |
 | Logo | Ninguno | La regla base dice "none" |
 | Codificación | CRF 20, preset `faster` | §3 |
-| Techo del limitador | −2,5 dBTP (antes −2) | Con −2 el AAC subió el pico hasta 1,3 dB y 2 de 7 clips pasaron de −1 dBTP (peor −0,7); con −2,5 el peor queda en −1,6 dBTP y el volumen en −14,5 a −14,9 LUFS, 7 de 7; con −3, 2 clips quedan bajo −15 LUFS. La subida del AAC no es pareja (C: +0,1 dB con −2 y +0,9 con −2,5) |
+| Techo del limitador | −2,5 dBTP (antes −2) | Con −2 el AAC subió el pico hasta 1,3 dB y 2 de 7 clips (A, B, C y otros 4 momentos de la misma grabación) pasaron de −1 dBTP (peor −0,7); con −2,5 el peor queda en −1,6 dBTP y el volumen en −14,5 a −14,9 LUFS, 7 de 7; con −3, 2 clips quedan bajo −15 LUFS. La subida del AAC no es pareja (C: +0,1 dB con −2 y +0,9 con −2,5) |
 | Cortes ajustados al sonido | §4 | Problemas oídos en el celular |
 | Histéresis de la cámara | 1 px | §4 |
 | `prototype --decision` | Acepta una decisión guardada | Regenerar sin gastar. Si llama a Claude, peor caso ~0,38 USD por momento (2 llamadas; 6200 + 22 200 tokens de entrada y 16 000 + 16 000 de salida, Sonnet 5.5 a 2/10 USD por millón) |
