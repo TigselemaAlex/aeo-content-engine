@@ -402,8 +402,11 @@ def split_at_long_pauses(
     The silence between two words is the next word's start minus this word's end.
     When it is longer than `pause_max_ms` the segment is split there, the same way a
     filler splits it (docs/03 §5.1, step 3). There is no separate pause length: the
-    silence left in the clip is the cut margins, about 120 + 60 = 180 ms (decision
-    "Pausas largas en el timeline", docs/00).
+    silence left in the clip is made by the cut margins (decision "Pausas largas en el
+    timeline", docs/00). Those are 120 + 60 = 180 ms plus whatever the real sound goes
+    past the transcript marks (`segment_to_padded_cut` with `sound`). After `.`, `?` or
+    `!` and an original pause over `LONG_PAUSE_MS` (1 s), `build_timeline_from_segments`
+    gives each side 300 ms instead, 600 ms in total (`SENTENCE_PAUSE_MS`).
 
     Args:
         segment: The word range to split.
@@ -470,6 +473,16 @@ def segment_to_padded_cut(
     moves `pad_before_ms` earlier but never before 0 nor before the previous word
     ends, and the end moves `pad_after_ms` later but never past the start of the next
     word. After the last word of the transcript the end is not limited.
+
+    The sound rules (docs/03 §5.1, step 4) are:
+
+    - A word with digits ("10%.") may stretch its end up to `NUMBER_REACH_MS` and jump
+      silences up to `NUMBER_JOIN_MS`, because AssemblyAI writes "ten percent" as one
+      word with the time of "ten" alone.
+    - If the previous word was removed and its time runs into the first sound of this
+      segment (`SoundMap.spilled_start`), the segment starts at that sound.
+    - If the sound at the start runs on without a break into a removed word, the start
+      stays put, so the tail of the removed word does not come back.
 
     Args:
         segment: The word range.
@@ -754,6 +767,12 @@ def build_timeline_from_segments(
     is joined to it first, so a split Claude did not need adds no join and no repeated
     audio. The words in `also_remove` (Claude's `extra_cuts`) are dropped like fillers.
     The J cut goes at every join, including the joins between segments.
+
+    Two neighbouring cuts can cross once the sound has stretched their edges (a pause
+    full of breathing, for example). When a cut plays words that come earlier in the
+    original than the next cut's, and it ends after that one starts, both edges move to
+    the midpoint, `(end + start) // 2`, so no audio is heard twice. Found by the reviewer in T2.7:
+    with `pause_max_ms` 400 the test recording repeated 418 and 466 ms (docs/03 §5.1).
 
     Args:
         words: The transcript words, indexed by position.

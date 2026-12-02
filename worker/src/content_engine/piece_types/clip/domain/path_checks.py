@@ -173,7 +173,9 @@ TURN_LOOKBACK_FRAMES = 3
 The rounding hold of `camera_path` (`ROUNDING_HOLD_PX`) can leave one still frame just
 before the bottom of a smooth turn: on test clip C (T2.7) the exact center went
 1150.41 -> 1149.39 -> 1148.53 -> 1150.44 and the rounded one 1150 -> 1150 -> 1149 ->
-1150. Looking past still frames finds the move that led into the turn.
+1150. Looking past still frames finds the move that led into the turn. 3 frames, 100 ms,
+chosen by the developer in T2.7 (3 was enough for the test clips; not compared with
+other values).
 """
 
 

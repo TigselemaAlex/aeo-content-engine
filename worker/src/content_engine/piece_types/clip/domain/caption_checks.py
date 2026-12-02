@@ -658,6 +658,11 @@ def check_hook(
     3. `hook clear of face`: on no frame does the hook box overlap the face box.
     4. `hook in safe zone`: the hook box stays inside `safe_zone`. Only a warning.
 
+    The hook box is the one `hook_ass` places at y 160-313, above the face. On the 3
+    test clips (A, B, C, T2.7) it clears the face by 54, 33 and 85 px, the closest gap
+    of check 3, so the hook never touches the face (docs/03 §5.4). The time on screen
+    is `end_frame` / `fps` seconds: 90 / 30 = 3.0 s, frames 0 to 89.
+
     Args:
         ass_text: The whole text of the hook file, from `hook_ass`.
         frames: What libass drew on each frame, from `probe_captions`.

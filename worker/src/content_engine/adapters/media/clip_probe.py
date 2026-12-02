@@ -225,8 +225,9 @@ def probe_loudness(path: Path) -> Loudness:
         subprocess.TimeoutExpired: If FFmpeg runs for more than 300 s.
 
     Example:
-        The test stretch's clip gives -14.5 LUFS, -1.9 dBTP and a range of 4.9 LU, in
-        about 0.2 s; its mezzanine, -28.4 LUFS, -10.2 dBTP and 5.8 LU (docs/03 §5.7).
+        The test stretch's clip gave -14.5 LUFS, -1.9 dBTP and a range of 4.9 LU in T2.5
+        (ceiling -2 dBTP; with -2.5 the 3 test clips of T2.7 peak at -2.2 dBTP), in about
+        0.2 s; its mezzanine, -28.4 LUFS, -10.2 dBTP and 5.8 LU (docs/03 §5.7).
     """
     args = [
         "ffmpeg",

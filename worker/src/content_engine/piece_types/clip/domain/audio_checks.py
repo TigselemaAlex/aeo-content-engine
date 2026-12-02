@@ -4,8 +4,8 @@ Pure code: the media adapter (`clip_probe.py`) measures the clip with FFmpeg's `
 meter, decodes the clip's and the mezzanine's audio and compares them window by window;
 this module only applies the limits and holds the values they use, `MAX_SHIFT_SEARCH_MS`
 included (docs/03 §5.7). `verify-clip` adds these four checks after the ten of
-`verify_clip`: 14 in total, or 19 with captions. Loudness is in LUFS, true peaks in
-dBTP, window levels in dBFS (0 is full scale) and shifts in ms.
+`verify_clip`: 14 in total, 19 with captions and 23 with the hook. Loudness is in LUFS,
+true peaks in dBTP, window levels in dBFS (0 is full scale) and shifts in ms.
 """
 
 import statistics
@@ -258,8 +258,8 @@ def check_audio(loudness: Loudness | None, comparison: AudioComparison | None) -
         The four checks, in the order above.
 
     Example:
-        Test stretch: -14.5 LUFS with a range of 4.9 LU, -1.9 dBTP, a shift of
-        0.00 ms, and +0.03 dB at 21.7 s with a gain of +14.4 dB and the limiter down to
+        Test stretch (T2.5, ceiling -2 dBTP): -14.5 LUFS with a range of 4.9 LU, -1.9 dBTP,
+        a shift of 0.00 ms, and +0.03 dB at 21.7 s with a gain of +14.4 dB and the limiter down to
         -4.1 dB. All four pass. Below, the same loudness and shift over four windows,
         the last one 0.5 dB over mezzanine x gain:
 

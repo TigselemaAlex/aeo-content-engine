@@ -153,16 +153,35 @@ def brand_terms(text: str) -> set[str]:
 
 
 def letter_words(text: str) -> set[str]:
-    """The runs of letters of a text, in lower case: "ChatGPT's" gives "chatgpt" and "s".
+    """Return the runs of letters of a text, in lower case, without repeats.
 
     `brand_terms` splits words the same way, so a term is compared with what was said
-    under the same rule.
+    under the same rule. Digits and punctuation split a word: "ChatGPT's" gives
+    "chatgpt" and "s", and "10%" gives nothing.
+
+    Args:
+        text: Any text, such as the hook or a transcript window.
+
+    Returns:
+        The lower-case runs of ASCII letters (`A-Za-z`).
+
+    Example:
+        >>> sorted(letter_words("ChatGPT's 10% Answers"))
+        ['answers', 'chatgpt', 's']
     """
     return {word.lower() for word in _LETTERS.findall(text)}
 
 
 def bare_word(text: str) -> str:
-    """A word without punctuation, in lower case, to compare spellings."""
+    """Return a word in lower case without punctuation, to compare spellings.
+
+    Everything that is not a letter, digit, underscore or `%` goes, so "Second," and
+    "second" give the same result; "10%." gives "10%".
+
+    Example:
+        >>> bare_word("Second,"), bare_word("10%.")
+        ('second', '10%')
+    """
     return re.sub(r"[^\w%]", "", text).lower()
 
 
@@ -221,7 +240,10 @@ def voiced_decision(decision: EditDecision, words: list[Word], sound: SoundMap) 
     are in the same segment, the copy with more sound stays: the transcript can put the
     spoken word on the copy Claude cut. On test clip C, AssemblyAI wrote "Second," twice
     and put the first, the one Claude kept, on near-silence (-48 to -55 dB over a -56 dB
-    room), so the clip said only "Se" (T2.7, decided by Alex on 1 dec 2026).
+    room), so the clip said only "Se" (T2.7, decided by Alex on 1 dec 2026). "More
+    sound" is the larger `SoundMap.share` of the word's own time range; two words are
+    the same when `bare_word` gives the same text. A swap only happens inside one
+    segment, so it never moves a cut across a join.
 
     The swap is written into a new decision, so it can be checked again with
     `check_decision`: `extra_cuts` are rebuilt from the removed words, and every word
@@ -235,6 +257,8 @@ def voiced_decision(decision: EditDecision, words: list[Word], sound: SoundMap) 
 
     Returns:
         The same decision when nothing is swapped; otherwise a copy with the swaps.
+        Neighbouring words that end up removed together become one extra cut; the
+        reason of a swapped word is "silent copy of a repeated word".
     """
     removed = set(_removed_words(decision))
     swaps: dict[int, int] = {}
@@ -455,6 +479,12 @@ def check_decision(
     stay in the clip; zooms at least `zoom_min_gap_ms` apart; the hook's length and
     keywords; no figure or brand term in the hook or title that is not in the moment's
     words; caption fixes that only change spelling; and an approved call to action.
+
+    The duration is that of the timeline built with `sound`. With the sound map the cuts
+    follow the real voice and the clips run longer than the transcript times say: the
+    three test clips, A, B and C, lasted 40.1, 31.8 and 48.3 s without it (T2.6) and
+    42.8, 35.7 and 50.7 s with it (T2.7). So `prototype` checks the final decision again
+    with `sound`, as the rendered clip must still fit `min_seconds`-`max_seconds`.
 
     Args:
         decision: Claude's answer, already valid against the `EditDecision` schema.

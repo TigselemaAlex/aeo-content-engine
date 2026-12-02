@@ -37,8 +37,9 @@ class HookStyle(BaseModel):
 
     White Figtree Bold 60 on a black box, keywords in Guidepost's orange: the captions'
     box with the colors swapped. Two lines fit between the top of the safe zone
-    (y = 160) and the face of a close-up, which starts at y = 363-485 in the first 3 s
-    of the test clips. Immutable.
+    (y = 160) and the face of a close-up, which starts at y = 340-499 in the first 3 s
+    of the test clips (the top of the face box in output pixels, frames 0-89 of clips
+    A, B and C, measured on 1 dec 2026). Immutable.
 
     Attributes:
         font_name: Font family, the captions' one (Figtree).
@@ -50,7 +51,7 @@ class HookStyle(BaseModel):
         box_padding_px: Space between the text and the edge of the box, in output pixels.
         max_chars_per_line: Most characters on one line, spaces included. 26: with
             Figtree Bold 60 the longest test line, '10% of ChatGPT answers' (22),
-            measures 608 px with its box.
+            measures 608 px with its box (libass draws it at x = 236-843).
         top_px: Top edge of the box of the first line, in output pixels: the top of the
             organic safe zone (160).
     """
@@ -83,6 +84,10 @@ def hook_lines(text: str, max_chars: int) -> list[str]:
         The lines, in order; empty for an empty text.
 
     Example:
+        This hook has 43 characters, so it needs 2 lines. Of the splits in
+        2 lines, "Great SEO, yet under" (20) and "10% of ChatGPT answers" (22) have the
+        shortest longest line.
+
         >>> hook_lines("Great SEO, yet under 10% of ChatGPT answers", 26)
         ['Great SEO, yet under', '10% of ChatGPT answers']
     """
@@ -110,7 +115,10 @@ def hook_line_text(line: str, keywords: list[str], style: HookStyle) -> str:
     """Return one hook line as ASS text, with the keywords in `keyword_color`.
 
     A keyword of several words ("AI tools") colors each of its words. Closing
-    punctuation stays in `text_color`.
+    punctuation stays in `text_color`. A token matches a keyword the way
+    `check_decision` does: by its text without punctuation, or by its letter parts. For
+    the line "Great SEO, yet" with the keyword "SEO", the result puts `SEO` in the
+    keyword color and the comma back in the text color.
 
     Args:
         line: One line from `hook_lines`.
@@ -145,8 +153,13 @@ def hook_end_frame(max_seconds: float, total_frames: int, fps: int = 30) -> int:
         round(max_seconds x fps), at most `total_frames`.
 
     Example:
+        3.0 s x 30 fps = 90, so the hook shows on frames 0 to 89 (docs/03 §5.4). Test
+        clip B has 1449 frames, far more than 90; a 50-frame clip would end it at 50.
+
         >>> hook_end_frame(3.0, 1449)
         90
+        >>> hook_end_frame(3.0, 50)
+        50
     """
     return min(round(max_seconds * fps), total_frames)
 
@@ -171,6 +184,17 @@ def hook_ass(
 
     Returns:
         The file text, ending with a newline.
+
+    Example:
+        The `pos` is 160 + 16 + 1 = 177 (`top_px` + `box_padding_px` + 1 px). The event
+        ends at half a frame before frame 90, (90 - 0.5) / 30 = 2.983 s, written in
+        hundredths as 0:00:02.98 (the same half-frame rule as the captions, docs/03 §5.4).
+
+        >>> text = hook_ass("Great SEO, yet", ["SEO"], HookStyle(), end_frame=90)
+        >>> text.splitlines()[-1].split(",,")[0]
+        'Dialogue: 0,0:00:00.00,0:00:02.98,Hook,hook,0,0,0'
+        >>> text.count("Style: Hook,Figtree,60")
+        1
     """
     bold = -1 if style.bold else 0
     header = ass_file_header(

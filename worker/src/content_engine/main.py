@@ -435,7 +435,7 @@ def compose_command(
     says, scales each window to 1080x1920 and writes the vertical clip to
     --output: H.264 at 30 fps. First measures the loudness of the
     mezzanine's audio and stops if it is silent; then applies the fixed
-    gain that takes it to -14 LUFS, with a peak limiter at -2 dBTP, and
+    gain that takes it to -14 LUFS, with a peak limiter at -2.5 dBTP, and
     encodes it as AAC at 256 kbps. With --captions it also burns the
     captions, with the fonts of --fonts-dir, and stops before rendering if
     libass would use another font or weight. Run it from worker/ so the
@@ -479,7 +479,8 @@ def verify_clip_command(
     within 1 frame of the video; that every frame shows its own crop
     window and each cut bridge lands on its cut; that the face is not cut
     more than 5 % per side (or evenly, when it does not fit); and that the
-    window has no jumps over 20 px per frame and no wobbles. Checks the
+    window has no jumps over 20 px per frame (unless the face moved as much)
+    and no wobbles (the peak of a smooth turn is not one). Checks the
     audio too: -14 +/- 1 LUFS (with its loudness range, only reported), a
     true peak of -1 dBTP or less, no shift over 1 ms against the
     mezzanine's audio, and no 100 ms window more than 1 dB louder than the
@@ -542,10 +543,12 @@ def run_checks(
         hook: ASS file of the hook burned into the clip, or None.
         hook_end: First frame without the hook, from `hook_end_frame`.
         source: The mezzanine's `probe_video`, if already read; None reads it here
-            (it decodes the whole mezzanine, ~7 s on the 31.8 s test clip B).
+            (it decodes the whole mezzanine: 9 to 16 s on the 3 test clips,
+            docs/03 §9).
 
     Returns:
-        14 checks, 19 with captions and 4 more with the hook.
+        14 checks, 19 with captions and 23 with the hook (4 more). Each is a
+        `Check`; `print_checks` prints them.
     """
     frame_count = len(path.keyframes)
     cut_frames = cut_at_frames(timeline.video_cut_points_ms, timeline.duration_ms)
@@ -659,22 +662,29 @@ def prototype_command(
 ) -> None:
     """Make a finished clip from the video in one go, and time each part.
 
-    With --decision it uses a decision saved by decide-clip for the moment given by
-    --from and --to; without it, Claude decides that moment (it needs ANTHROPIC_API_KEY
-    and costs a few cents). Then it measures where the original's audio has sound,
-    keeps a repeated word at a cut edge on its voiced copy, and checks the final
-    decision again against the transcript and the clip rules, timed with the sound
-    (it stops if a rule breaks). It builds the timeline from the decision (Claude's
-    segments, extra cuts and kept pauses), with each cut edge moved to the real start
-    and end of the voice and about 600 ms kept in long pauses after a sentence. It
-    cuts the mezzanine, finds the face, builds the camera path
-    with Claude's zooms, writes the captions (with Claude's caption keywords when
-    --highlight is keywords) and the hook (the first 3 s, above the face), composes
-    the 1080x1920 clip at -14 LUFS and runs every check of verify-clip plus 4 on the
-    hook. Every file lands in --out: decision.json (only when Claude decided),
-    mezzanine.mp4, faces.json, camera-path.json, captions.ass, hook.ass, clip.mp4 and
-    timings.json. Run it from worker/. Prints the checks and the seconds of each part,
-    and exits with code 1 if a check fails.
+    With --decision it uses a decision saved by decide-clip for the moment
+    given by --from and --to; without it, Claude decides that moment (it
+    needs ANTHROPIC_API_KEY and costs a few cents: at most about 0.38 USD
+    per moment, docs/03 section 9). Then it measures where the original's
+    audio has sound, keeps a repeated word at a cut edge on its voiced
+    copy, and checks the final decision again against the transcript and
+    the clip rules, timed with the sound (it stops if a rule breaks).
+
+    It builds the timeline from the decision (Claude's segments, extra cuts
+    and kept pauses), with each cut edge moved to the real start and end of
+    the voice and 600 ms kept in long pauses after a sentence. It cuts the
+    mezzanine, finds the face, builds the camera path with Claude's zooms,
+    writes the captions (with Claude's caption keywords when --highlight is
+    keywords) and the hook (the first 3 s, above the face), composes the
+    1080x1920 clip at -14 LUFS and runs the 23 checks: those of verify-clip
+    plus 4 on the hook.
+
+    Every file lands in --out: decision.json (only when Claude decided),
+    mezzanine.mp4, faces.json, camera-path.json, captions.ass, hook.ass,
+    clip.mp4 and timings.json. Run it from worker/. Prints the checks and
+    the seconds of each part, and exits with code 1 if a check fails. With
+    a saved decision it took 90 to 130 s on the 3 test clips, most of it in
+    verify (docs/03 section 9).
     """
     try:
         style = CaptionStyle.model_validate({"highlight_mode": highlight})

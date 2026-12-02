@@ -22,6 +22,15 @@ def measure_sound_levels(media_path: Path) -> list[float]:
     gets the dB of its RMS (0 dB = full scale; a silent block, -120 dB). The whole
     track is held in memory.
 
+    The block is 16000 Hz x 10 ms / 1000 = 160 samples (a change of units). Each sample
+    is divided by 32768 to get -1 to 1, the RMS is the square root of the mean of the
+    squares of the block, and the level is 20 x log10(RMS), with the RMS kept at 1e-6 or
+    more: 20 x log10(1e-6) = -120 dB, so digital silence does not become -infinity. A
+    final piece shorter than one block is dropped. On the 198 s test recording this makes
+    19,800 levels; the peak memory measured with `tracemalloc` was 19.8 MB, about 360 MB
+    for an hour of audio (docs/fase-0-informe.md). `sound_map` turns the levels into
+    stretches with sound, treating anything at or under `DIGITAL_SILENCE_DB` as silence.
+
     Args:
         media_path: The original video, or its extracted audio.
 
@@ -30,7 +39,9 @@ def measure_sound_levels(media_path: Path) -> list[float]:
 
     Raises:
         RuntimeError: If FFmpeg exits with an error; the message carries its output.
-        subprocess.TimeoutExpired: If FFmpeg runs for more than 300 s.
+        subprocess.TimeoutExpired: If FFmpeg runs for more than 300 s, the limit set in
+            the code (an hour of audio takes far less; docs/03 §5.1 measured under 0.5 s
+            for the 198 s recording).
     """
     args = [
         "ffmpeg", "-v", "error", "-i", str(media_path),

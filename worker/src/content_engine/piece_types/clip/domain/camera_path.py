@@ -331,8 +331,10 @@ exact center went 1137.51 -> 1137.45 -> 1138.50 and the rounded one 1138 -> 1137
 1138 (T2.7, decided by Alex on 1 dec 2026). Holding until the exact center is 1 px
 away gives 1138 -> 1138 -> 1138 -> 1140. 0.75 px, tried first, missed test clip A,
 where a still camera moved 0.65 px and back (1238.10 -> 1238.75 -> 1237.50, rounded
-1238 -> 1239 -> 1238). The window lags the exact path by under 1 px, inside
-`ROUNDING_SLACK_PX` of `verify-clip`.
+1238 -> 1239 -> 1238); 1 px worked on the 3 test clips. The held window can lag the
+exact path by almost 1 px (`face_at` rounds the face by up to 0.5 px more), so keeping
+the face inside the window is not guaranteed by this rule alone: the 3 test clips pass
+the `verify-clip` check "face inside window", and no other material has been tried.
 """
 
 

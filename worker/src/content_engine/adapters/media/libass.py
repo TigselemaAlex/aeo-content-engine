@@ -1,10 +1,10 @@
-"""Draw a captions file with FFmpeg's libass and read what it drew and which fonts it used.
+"""Draw a captions or hook file with libass and read what it drew and which fonts it used.
 
 Shared by the compose (`ffmpeg.py`), which checks the font before burning the
-captions, and by `verify-clip`, which measures them. Only running FFmpeg and reading its
-log live here; the limits are applied by the pure clip domain (`caption_checks.py`).
-Boxes are pixels of the frame FFmpeg draws on, 1080x1920 by default. The `ffmpeg`
-program must be on the PATH.
+captions and the hook, and by `verify-clip`, which measures each file alone. Only
+running FFmpeg and reading its log live here; the limits are applied by the pure clip
+domain (`caption_checks.py`). Boxes are pixels of the frame FFmpeg draws on, 1080x1920
+by default. The `ffmpeg` program must be on the PATH.
 """
 
 import re
@@ -67,13 +67,14 @@ As libass logs it: `fontselect: failed to find any fallback with glyph 0x1F600 f
 def stage_captions(
     captions_path: Path, fonts_dir: Path, work_dir: Path, name: str = CAPTIONS_FILE
 ) -> None:
-    """Copy a captions file and the font files of a folder into FFmpeg's working folder.
+    """Copy an ASS file and the font files of a folder into FFmpeg's working folder.
 
-    They land as `CAPTIONS_FILE` and `CAPTION_FONTS_DIR`, so the `ass` filter gets bare
-    relative names (a Windows path such as `C:/...` breaks a filter option on its `:`,
-    docs/03 §5.6). Only the files with a `FONT_SUFFIXES` extension are copied, so a
-    license such as `OFL.txt` stays behind. A folder without fonts stops here, because
-    libass would not fail: it would draw with a system font (docs/03 §5.4).
+    They land as `name` (`CAPTIONS_FILE` or `HOOK_FILE`) and `CAPTION_FONTS_DIR`, so the
+    `ass` filter gets bare relative names (a Windows path such as `C:/...` breaks a
+    filter option on its `:`, docs/03 §5.6). Only the files with a `FONT_SUFFIXES`
+    extension are copied, so a license such as `OFL.txt` stays behind. A folder without
+    fonts stops here, because libass would not fail: it would draw with a system font
+    (docs/03 §5.4).
 
     Args:
         captions_path: The ASS file to copy.
@@ -165,7 +166,7 @@ def probe_captions(
     size: tuple[int, int] = (OUTPUT_W, OUTPUT_H),
     fps: int = 30,
 ) -> tuple[list[CaptionFrame], list[FontPick]]:
-    """Draw a captions file alone with libass and measure it on every frame.
+    """Draw a captions or hook file alone with libass and measure it on every frame.
 
     FFmpeg draws the captions over a transparent frame (`color=c=black@0`, RGBA) with
     the same `ass` filter as the compose (`captions_filter`, `alpha=1`). The box of
@@ -177,7 +178,7 @@ def probe_captions(
     (`-f null`); only the log is read.
 
     Args:
-        captions_path: The ASS file.
+        captions_path: The ASS file, of the captions or of the hook.
         fonts_dir: Folder with the font files the captions use.
         frames: Number of frames to draw, one per keyframe of the clip.
         highlight: Color plane (`r`, `g` or `b`) and lowest value of the highlight,

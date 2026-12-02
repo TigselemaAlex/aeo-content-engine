@@ -141,7 +141,8 @@ JOIN_FADE_MS = 10
 Decided by Alex in T2.7 (1 dec 2026): the cuts were joined dry, and once they follow
 the real end of the voice (`sound.py`) a join can land on sound; on test clip B the
 join before "Why?" made the biggest sample jump of the clip, 1.3 times its 99.9th
-percentile. 10 ms is too short to hear as a fade and does not change any length.
+percentile (docs/03 §5.2). 10 ms is too short to hear as a fade and does not change
+any length.
 """
 
 
@@ -157,7 +158,10 @@ def concat_filter(frame_counts: list[int], fps: int = 30, audio_ms: list[int] | 
     to `fps`, keeps only its first frames (`trim=end_frame`) and resets its timestamps
     again before the join.
 
-    With `audio_ms`, each audio cut fades in and out over `JOIN_FADE_MS` at its ends.
+    With `audio_ms`, each audio cut fades in and out over `JOIN_FADE_MS` at its ends
+    (`afade`, docs/03 §5.2): the fade-in starts at 0 and the fade-out at
+    (length - `JOIN_FADE_MS`) / 1000 s, both lasting 10 / 1000 = 0.010 s. The length
+    of an audio cut is its duration in `Timeline.cuts`, so no length changes.
 
     Args:
         frame_counts: Frames of each cut, in play order, as returned by the function
@@ -179,6 +183,14 @@ def concat_filter(frame_counts: list[int], fps: int = 30, audio_ms: list[int] | 
         [2:v]setpts=PTS-STARTPTS,fps=30,trim=end_frame=76,setpts=PTS-STARTPTS[v1]
         [v0][v1]concat=n=2:v=1:a=0[v]
         [1:a][3:a]concat=n=2:v=0:a=1[a]
+
+        With audio cuts of 1767 and 2533 ms, each audio gets its two fades; the
+        fade-outs start at (1767 - 10) / 1000 = 1.757 s and (2533 - 10) / 1000 = 2.523 s:
+
+        >>> for part in concat_filter([53, 76], audio_ms=[1767, 2533]).split(";")[2:4]:
+        ...     print(part)
+        [1:a]asetpts=PTS-STARTPTS,afade=t=in:d=0.010,afade=t=out:st=1.757:d=0.010[a0]
+        [3:a]asetpts=PTS-STARTPTS,afade=t=in:d=0.010,afade=t=out:st=2.523:d=0.010[a1]
     """
     cut_count = len(frame_counts)
     video_parts = [
@@ -383,8 +395,9 @@ CRF 16 (docs/03 §5.2).
 COMPOSE_PRESET = "faster"
 """x264 speed preset of the vertical clip (`-preset`): faster ones encode quicker, larger.
 
-Chosen by Alex in T2.7 with `COMPOSE_CRF` (see there). `medium` and `slow` gain at most
-0.1 VMAF over `faster` at CRF 20 and take 9 to 20 s more on clip C (docs/03 §5.6). The
+Chosen by Alex in T2.7 with `COMPOSE_CRF` (see there). `medium` and `slow` gain about
+0.1 VMAF over `faster` at CRF 20 (98.15 against 98.03) and take 9 to 20 s more on
+clip C (32.1 and 42.7 s against 23.1 s, docs/03 §5.6). The
 mezzanine keeps `veryfast` (docs/03 §5.2).
 """
 
@@ -394,8 +407,9 @@ COMPOSE_AUDIO_BITRATE = "256k"
 The AAC encode raises the true peak the limiter left: by 0.1 to 0.4 dB at 256 kbps and
 by 0.3 to 1.5 dB at 192 kbps, the mezzanine's bitrate (two runs on the test stretch with
 limiter ceilings from -1 to -3 dBTP: 7 on an audio-only file, 5 on the clip). With the
--2 dBTP ceiling (`LIMITER_CEILING_DBTP`) the clip's peak goes from -2.00 to -1.91 dBTP
-at 256 kbps, under the -1 limit, and would reach -0.64 at 192 kbps. It costs
+-2 dBTP ceiling of T2.5 the clip's peak went from -2.00 to -1.91 dBTP at 256 kbps,
+under the -1 limit, and would reach -0.64 at 192 kbps; the ceiling is now -2.5
+(`LIMITER_CEILING_DBTP`). It costs
 (256 - 192) kbit/s x 60 s / 8 = 480 KB more per minute than 192 kbps. Chosen by Alex on
 30 nov 2026 (docs/03 §5.6).
 """
@@ -513,6 +527,12 @@ def compose_filter(
 
         >>> compose_filter(first, "crop.cmd", "captions.ass").split(",")[-2:]
         ['format=yuv420p', 'ass=filename=captions.ass:fontsdir=fonts[v]']
+
+        With the hook as well, a second `ass` filter follows the captions' one, so the
+        hook is drawn on top of them:
+
+        >>> compose_filter(first, "crop.cmd", "captions.ass", hook_file="hook.ass").split(",")[-2:]
+        ['ass=filename=captions.ass:fontsdir=fonts', 'ass=filename=hook.ass:fontsdir=fonts[v]']
     """
     overlays = "".join(
         f",{captions_filter(name, fonts_dir)}" for name in (captions_file, hook_file) if name
@@ -541,7 +561,7 @@ def build_compose_args(
     `fps`, with `+faststart` so it can start playing before it is fully downloaded
     (docs/03 §5.6), with `COMPOSE_PRESET` and `COMPOSE_CRF`. The audio is the
     mezzanine's, the only input, so nothing else can be mixed in (docs/03 §5.6). It goes
-    through `audio_filter` (fixed gain and peak limiter at -2 dBTP), in the same
+    through `audio_filter` (fixed gain and peak limiter at -2.5 dBTP), in the same
     `-filter_complex` as the video after a `;`, and is encoded once, as AAC at
     `COMPOSE_AUDIO_BITRATE` (256 kbps) and `AUDIO_RATE` (48 kHz). The channels are the
     mezzanine's: nothing forces stereo, so a mono mezzanine gives a mono clip (docs/03
