@@ -307,12 +307,12 @@ La Fase 1 queda en 4 sprints (8 semanas) en lugar de las 4 a 5 semanas del resum
 **Qué vas a construir:** un solo comando que va del video al clip final, y el informe de la Fase 0.
 
 1. Comando `prototype` que encadena: decisión de Claude → timeline → corte → caras → camino → subtítulos → composición (que desde la T2.5 normaliza el audio, `03` §5.6). Los pasos ya existen como comandos sueltos (`decide-clip` desde la T2.6, `cut`, `detect-faces`, `camera-path`, `captions`, `compose --captions`, `verify-clip --captions`); `prototype` los llama en orden: primero `decide-clip`, cuya `EditDecision` da los tramos, los `extra_cuts`, las `keep_pauses` y los zooms (`decision_timeline` arma el timeline); no hay copy que pasar (`05` §3.7). Las palabras `caption_keyword` de Claude (T2.6) se pasan a `captions --highlight keywords --keyword-word` si el spec usa ese modo (Guidepost usa `word`, `03` §5.4).
-2. Agregar el logo y el texto del hook si el spec lo pide.
-3. Medir cuánto tarda cada parte y fijar el CRF y el preset definitivos del clip (hoy 18 y `veryfast`, sin medir: `03` §5.6). ✔ Menos de 3 min por clip (experimento 7).
-4. Generar 3 clips y verlos en el celular, junto a la muestra aprobada.
+2. Agregar el logo y el texto del hook si el spec lo pide. *Resuelto: hook como ASS aparte arriba de la cara, 0–3 s (`03` §5.4); sin logo (regla base "none").*
+3. Medir cuánto tarda cada parte y fijar el CRF y el preset definitivos del clip (hasta la T2.7, 18 y `veryfast`, sin medir). ✔ Menos de 3 min por clip (experimento 7). *Resuelto: 63–141 s por clip; CRF 20, preset `faster` (`03` §5.6, §9).*
+4. Generar 3 clips y verlos en el celular, junto a la muestra aprobada. *Resuelto: Alex vio los 3 clips; los cortes se ajustaron al sonido real (`03` §5.1). La comparación con la muestra del 5 nov queda pendiente con la agencia (abajo).*
 5. Escribir `docs/fase-0-informe.md`: qué funcionó, qué no, tiempos y decisiones (`sendcmd` ya quedó elegido en la T2.3, `03` §5.6: se resume).
 
-**Terminaste cuando:** tienes los 3 clips y el informe.
+**Terminaste cuando:** tienes los 3 clips y el informe. *Cumplido el 1 dic 2026 (`docs/fase-0-informe.md`).*
 
 ---
 
@@ -608,6 +608,9 @@ Se planifican **cuando terminen la Fase 0 y la Fase 1**, con el mismo formato de
 - El audio del clip (T2.5, `03` §2.3 y §5.6): confirmar el pico real de −1 dBTP (estándar nuestro; la agencia solo pide −14 LUFS) y que los clips de Guidepost van sin música (su Edit Spec solo prohíbe los efectos de sonido).
 - Largo máximo de una pausa conservada (`keep_pauses`): hoy sin tope (T2.6, `03` §4.2). Ver con la agencia si hay un máximo.
 - El copy del post de cada clip: `clip_decide` v1 no lo devuelve (T2.6). Confirmar quién lo escribe y cuándo (`05` §3.7).
+- La comparación lado a lado de los 3 clips de la Fase 0 con la muestra aprobada del 5 nov (T2.7, `03` §10): se compararon con la lista de control de Guidepost y las reglas base.
+- Logo en los clips de Guidepost (hoy ninguno, regla base "none") y la tarjeta final o CTA al cierre del clip (T2.7, `03` §5.4).
+- Valores del clip que eligió el desarrollador o salieron de una sola grabación (T2.7, `03` §5.1, §5.4, §5.6): el estilo del hook (Figtree Bold 60, caja negra, arriba, 0–3 s), el techo de −2,5 dBTP y CRF 20 `faster`; no vienen de la agencia.
 - Valores que no salen de la agencia: correcciones de subtítulo de como mucho 2 letras y la mitad de las letras para un término del glosario (T2.6, `03` §4.2). Confirmar que cuadran con lo que ellos consideran "solo ortografía".
 
 ## Cobertura de la Fase 1

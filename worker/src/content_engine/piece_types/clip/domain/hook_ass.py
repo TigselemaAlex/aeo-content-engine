@@ -22,14 +22,11 @@ from content_engine.piece_types.clip.domain.captions_ass import (
     ass_time,
     caption_text,
 )
-from content_engine.piece_types.clip.domain.decision_rules import bare_word
+from content_engine.piece_types.clip.domain.decision_rules import bare_word, letter_words
 from content_engine.piece_types.clip.domain.ffmpeg_args import OUTPUT_W
 
 HOOK_STYLE_NAME = "Hook"
 """Name of the only ASS style of the hook file; `read_ass_style` finds its line by it."""
-
-_LETTERS = re.compile(r"[A-Za-z]+")
-"""A run of letters, as `decision_rules` splits words to check `hook.keywords`."""
 
 _TRAILING = re.compile(r"^(.*?)([,.;:!?…]*)$")
 """A token split into its text (group 1) and its closing punctuation (group 2)."""
@@ -106,7 +103,7 @@ def hook_lines(text: str, max_chars: int) -> list[str]:
 
 def _is_keyword(token: str, parts: set[str]) -> bool:
     """Whether a hook token is one of the keyword parts, as `check_decision` matches them."""
-    return bare_word(token) in parts or any(w.lower() in parts for w in _LETTERS.findall(token))
+    return bare_word(token) in parts or not letter_words(token).isdisjoint(parts)
 
 
 def hook_line_text(line: str, keywords: list[str], style: HookStyle) -> str:

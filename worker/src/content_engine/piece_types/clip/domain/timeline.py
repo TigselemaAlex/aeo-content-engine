@@ -519,7 +519,10 @@ def segment_to_padded_cut(
         first_ms = spill
         lower_ms = max(spill - pad_before_ms, 0)
     elif sound is not None:
-        first_ms = sound.start_before(first_ms, floor_ms=max(lower_ms, first_ms - SOUND_REACH_MS))
+        moved_ms = sound.start_before(first_ms, floor_ms=max(lower_ms, first_ms - SOUND_REACH_MS))
+        # The sound runs on into a removed word: it may be that word's tail, so stay put.
+        if not (previous_removed and moved_ms == lower_ms):
+            first_ms = moved_ms
     if sound is not None:
         figure = any(char.isdigit() for char in words[segment.to_word].text)
         ceiling_ms = last_ms + (NUMBER_REACH_MS if figure else SOUND_REACH_MS)
@@ -845,6 +848,13 @@ def build_timeline_from_segments(
                 ),
             )
         )
+
+    for k in range(1, len(cuts)):
+        before, after = cuts[k - 1], cuts[k]
+        if pieces[k - 1].to_word < pieces[k].from_word and before.end_ms > after.start_ms:
+            middle_ms = (before.end_ms + after.start_ms) // 2
+            cuts[k - 1] = Cut(start_ms=before.start_ms, end_ms=middle_ms)
+            cuts[k] = Cut(start_ms=middle_ms, end_ms=after.end_ms)
 
     min_frames, max_frames = j_cut_frames
     j_cut_ms = frames_to_ms(frames=(min_frames + max_frames) // 2, fps=fps)

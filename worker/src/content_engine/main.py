@@ -24,7 +24,7 @@ from content_engine.adapters.media.face_preview import save_face_preview
 from content_engine.adapters.media.ffmpeg import compose_clip, extract_audio, extract_clip
 from content_engine.adapters.media.libass import probe_captions
 from content_engine.adapters.media.mediapipe_faces import detect_faces
-from content_engine.adapters.media.sound_levels import measure_sound
+from content_engine.adapters.media.sound_levels import measure_sound_levels
 from content_engine.adapters.transcription.assemblyai import transcribe
 from content_engine.config import Settings, get_settings
 from content_engine.piece_types.clip.domain.audio_checks import check_audio
@@ -49,15 +49,19 @@ from content_engine.piece_types.clip.domain.captions_ass import (
 )
 from content_engine.piece_types.clip.domain.clip_spec import ClipDecideSpec
 from content_engine.piece_types.clip.domain.decision_rules import (
+    check_decision,
     decision_timeline,
     decision_words,
     emphasis_words,
+    segment_words,
+    voiced_decision,
 )
 from content_engine.piece_types.clip.domain.faces import FaceBox, pick_main_face
 from content_engine.piece_types.clip.domain.ffmpeg_args import OUTPUT_H, OUTPUT_W
 from content_engine.piece_types.clip.domain.hook_ass import HookStyle, hook_ass, hook_end_frame
 from content_engine.piece_types.clip.domain.loudness import TARGET_LUFS
 from content_engine.piece_types.clip.domain.path_checks import check_path
+from content_engine.piece_types.clip.domain.sound import sound_map
 from content_engine.piece_types.clip.domain.timeline import (
     Segment,
     Timeline,
@@ -633,15 +637,11 @@ def print_checks(checks: list[Check]) -> int:
 def prototype_command(
     video: Annotated[Path, typer.Argument(help="Original video")],
     transcript_path: Annotated[Path, typer.Argument(help="Transcript JSON from transcribe")],
+    from_word: Annotated[int, typer.Option("--from", help="First word of the moment")],
+    to_word: Annotated[int, typer.Option("--to", help="Last word of the moment")],
     decision_path: Annotated[
         Path | None,
         typer.Option("--decision", help="Saved decision JSON from decide-clip; skips Claude"),
-    ] = None,
-    from_word: Annotated[
-        int | None, typer.Option("--from", help="First word of the moment, for Claude")
-    ] = None,
-    to_word: Annotated[
-        int | None, typer.Option("--to", help="Last word of the moment, for Claude")
     ] = None,
     spec_path: Annotated[Path, typer.Option("--spec", help="Clip rules JSON")] = Path(
         "evals/specs/guidepost-clip.json"
@@ -659,12 +659,15 @@ def prototype_command(
 ) -> None:
     """Make a finished clip from the video in one go, and time each part.
 
-    With --decision it uses a decision saved by decide-clip; without it, Claude decides
-    the moment given by --from and --to (it needs ANTHROPIC_API_KEY and costs a few
-    cents). Then it measures where the original's audio has sound and builds the
-    timeline from the decision (Claude's segments, extra cuts and kept pauses), with
-    each cut edge moved to the real start and end of the voice and about 600 ms kept
-    in long pauses after a sentence. It cuts the mezzanine, finds the face, builds the camera path
+    With --decision it uses a decision saved by decide-clip for the moment given by
+    --from and --to; without it, Claude decides that moment (it needs ANTHROPIC_API_KEY
+    and costs a few cents). Then it measures where the original's audio has sound,
+    keeps a repeated word at a cut edge on its voiced copy, and checks the final
+    decision again against the transcript and the clip rules, timed with the sound
+    (it stops if a rule breaks). It builds the timeline from the decision (Claude's
+    segments, extra cuts and kept pauses), with each cut edge moved to the real start
+    and end of the voice and about 600 ms kept in long pauses after a sentence. It
+    cuts the mezzanine, finds the face, builds the camera path
     with Claude's zooms, writes the captions (with Claude's caption keywords when
     --highlight is keywords) and the hook (the first 3 s, above the face), composes
     the 1080x1920 clip at -14 LUFS and runs every check of verify-clip plus 4 on the
@@ -679,9 +682,8 @@ def prototype_command(
         raise typer.BadParameter(
             "must be word, keywords or none", param_hint="--highlight"
         ) from None
-    if decision_path is None and (from_word is None or to_word is None):
-        raise typer.BadParameter("give --decision, or --from and --to for Claude to decide")
     transcript = Transcript.model_validate_json(transcript_path.read_text(encoding="utf8"))
+    moment = Segment(from_word=from_word, to_word=to_word)
     spec = ClipDecideSpec.model_validate_json(spec_path.read_text(encoding="utf8"))
     out_dir.mkdir(parents=True, exist_ok=True)
     seconds: dict[str, float] = {}
@@ -695,17 +697,19 @@ def prototype_command(
 
     if decision_path is not None:
         result = DecideResult.model_validate_json(decision_path.read_text(encoding="utf8"))
-    elif from_word is not None and to_word is not None:
-        result = ask_claude(transcript.words, Segment(from_word=from_word, to_word=to_word), spec)
-        (out_dir / "decision.json").write_text(result.model_dump_json(indent=2), encoding="utf8")
     else:
-        raise typer.BadParameter("give --decision, or --from and --to for Claude to decide")
-    decision = result.decision
+        result = ask_claude(transcript.words, moment, spec)
+        (out_dir / "decision.json").write_text(result.model_dump_json(indent=2), encoding="utf8")
     lap("decide" if decision_path is None else "decide (saved)")
 
-    sound = measure_sound(video)
+    sound = sound_map(measure_sound_levels(video))
+    decision = voiced_decision(result.decision, transcript.words, sound)
+    errors = check_decision(decision, transcript.words, moment, spec, sound=sound)
+    if errors:
+        for error in errors:
+            typer.echo(f"decision breaks a rule: {error}", err=True)
+        raise typer.Exit(code=1)
     timeline = decision_timeline(decision, transcript.words, spec, sound=sound)
-    words = decision_words(decision, transcript.words, sound=sound)
     lap("sound and timeline")
 
     mezzanine = out_dir / "mezzanine.mp4"
@@ -735,7 +739,13 @@ def prototype_command(
     lap("camera path")
 
     cut_ms = cut_frame_starts_ms(cut_at_frames(timeline.video_cut_points_ms, timeline.duration_ms))
-    plan = plan_captions(words_in_clip(words, timeline), path.keyframes, faces, cut_ms, style)
+    plan = plan_captions(
+        words_in_clip(segment_words(decision, transcript.words), timeline),
+        path.keyframes,
+        faces,
+        cut_ms,
+        style,
+    )
     keywords = frozenset(emphasis_words(decision, "caption_keyword"))
     captions = out_dir / "captions.ass"
     captions.write_text(captions_ass(plan, style, keywords), encoding="utf8")
@@ -763,7 +773,7 @@ def prototype_command(
         mezzanine=mezzanine,
         path=path,
         faces=faces,
-        words=words,
+        words=decision_words(decision, transcript.words),
         timeline=timeline,
         fonts_dir=fonts_dir,
         captions=captions,

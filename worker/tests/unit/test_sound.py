@@ -1,3 +1,6 @@
+import pytest
+from pydantic import ValidationError
+
 from content_engine.piece_types.clip.domain.sound import SoundMap, SoundSpan, sound_map
 from content_engine.piece_types.clip.domain.timeline import (
     Segment,
@@ -43,6 +46,19 @@ def test_a_word_end_in_a_short_gap_reaches_the_sound_after_it() -> None:
 
 def test_no_levels_give_no_sound() -> None:
     assert sound_map([]).spans == []
+
+
+def test_digital_silence_is_not_room_noise() -> None:
+    # 20 % exact zeros (-120 dB): the noise is still the -60 dB room, not the zeros.
+    levels = [-120.0] * 20 + [-60.0] * 40 + [-40.0] * 20 + [-60.0] * 20
+
+    assert sound_map(levels).spans == [SoundSpan(start_ms=600, end_ms=800)]
+    assert sound_map([-120.0] * 50).spans == []
+
+
+def test_a_sound_span_must_end_after_it_starts() -> None:
+    with pytest.raises(ValidationError):
+        SoundSpan(start_ms=100, end_ms=100)
 
 
 # "forty percent." marked 1000-1500 ms but heard until 1900; "Why?" marked at 4000 ms
@@ -108,3 +124,58 @@ def test_a_figure_reaches_its_last_spoken_word_across_a_short_silence() -> None:
 
     # With digits the end reaches "percent" (1800) + 120; a plain word stops at 1200 + 120.
     assert (figure.end_ms, plain.end_ms) == (1920, 1320)
+
+
+def test_cuts_split_at_a_pause_full_of_sound_meet_and_never_overlap() -> None:
+    # 600 ms between "So" and "word" splits them, but the sound never stops (0-1400).
+    words = [word(0, "So", 0, 400), word(1, "word", 1000, 1300)]
+    sound = SoundMap(spans=[SoundSpan(start_ms=0, end_ms=1400)])
+
+    timeline = build_timeline_from_segments(words, [Segment(from_word=0, to_word=1)], sound=sound)
+
+    # Alone they would be 0-1000 and 440-1520: 560 ms heard twice. They meet halfway,
+    # (1000 + 440) // 2 = 720.
+    assert [(cut.start_ms, cut.end_ms) for cut in timeline.cuts] == [(0, 720), (720, 1520)]
+
+
+# "about" (0-900) is cut; its last sound (600-850) is the start of "AEO" (1100-1400).
+ABOUT_AEO = [word(0, "about", 0, 900), word(1, "AEO", 1100, 1400)]
+ABOUT_SOUND = SoundMap(
+    spans=[
+        SoundSpan(start_ms=0, end_ms=300),
+        SoundSpan(start_ms=600, end_ms=850),
+        SoundSpan(start_ms=1000, end_ms=1450),
+    ]
+)
+
+
+@pytest.mark.parametrize("filler", [False, True])
+def test_a_removed_word_spills_its_last_sound_on_the_next_word(filler: bool) -> None:
+    words = [ABOUT_AEO[0].model_copy(update={"is_disfluency": filler}), ABOUT_AEO[1]]
+
+    timeline = build_timeline_from_segments(
+        words,
+        [Segment(from_word=0, to_word=1)],
+        also_remove=frozenset() if filler else frozenset({0}),
+        sound=ABOUT_SOUND,
+    )
+
+    # The spilled sound starts at 600, then the 60 ms margin: 540.
+    assert timeline.cuts[0].start_ms == 540
+
+
+def test_sound_running_on_from_a_removed_word_does_not_bring_its_tail_back() -> None:
+    # "um" (marked 1000-1200) sounds on into "so" (1500-1800) with no silence between.
+    words = [
+        word(0, "So", 0, 400),
+        word(1, "um", 1000, 1200).model_copy(update={"is_disfluency": True}),
+        word(2, "so", 1500, 1800),
+    ]
+    sound = SoundMap(
+        spans=[SoundSpan(start_ms=0, end_ms=400), SoundSpan(start_ms=1000, end_ms=1800)]
+    )
+
+    timeline = build_timeline_from_segments(words, [Segment(from_word=0, to_word=2)], sound=sound)
+
+    # "so" keeps its own start, 1500 - 60, instead of reaching back to "um" at 1200.
+    assert [(cut.start_ms, cut.end_ms) for cut in timeline.cuts] == [(0, 520), (1440, 1920)]

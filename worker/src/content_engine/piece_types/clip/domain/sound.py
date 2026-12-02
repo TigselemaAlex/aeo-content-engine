@@ -1,14 +1,14 @@
 """Where the original's audio has sound, so the cuts follow the voice, not the transcript.
 
 Pure code: the media adapter measures the level of every 10 ms block of the original's
-audio (`measure_sound`); this module turns those levels into the stretches with sound,
+audio (`measure_sound_levels`); this module turns those levels into the stretches with sound,
 and the timeline stretches each cut edge to them (docs/03 §5.1, step 4). The transcript
 alone is not enough: on the test recording AssemblyAI ends "40%." 437 ms before the
 voice does and starts "So," 195 ms after it (T2.7, 1 dec 2026). Times are milliseconds
 of the original video; levels are dB of the RMS of each block (0 dB = full scale).
 """
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 BLOCK_MS = 10
 """Length of each measured block of audio, in milliseconds."""
@@ -42,6 +42,15 @@ On test clip A, "about" goes quiet for 290 ms before the "A" of "AEO", and the "
 MIN_SOUND_MS = 60
 """Stretches shorter than 60 ms are clicks or noise and are dropped before joining."""
 
+DIGITAL_SILENCE_DB = -90.0
+"""Blocks at or under this level are digital silence and do not count as room noise.
+
+The quietest sample other than 0 in 16-bit audio is 1/32768: 20 x log10(1/32768) =
+-90.3 dB (a change of units). Without this, audio with more than 10 % exact zeros (a
+noise gate, a silent intro) put the room noise at the -120 dB floor of
+`measure_sound_levels`, and the room noise itself counted as sound.
+"""
+
 
 class SoundSpan(BaseModel):
     """One stretch of the original's audio with sound, in milliseconds.
@@ -55,6 +64,13 @@ class SoundSpan(BaseModel):
     end_ms: int = Field(ge=0)
 
     model_config = ConfigDict(frozen=True)
+
+    @model_validator(mode="after")
+    def _ends_after_start(self) -> "SoundSpan":
+        """Reject a stretch that does not end after it starts."""
+        if self.end_ms <= self.start_ms:
+            raise ValueError("end_ms must be after start_ms")
+        return self
 
 
 class SoundMap(BaseModel):
@@ -225,7 +241,7 @@ def sound_map(levels_db: list[float], block_ms: int = BLOCK_MS) -> SoundMap:
     dropped, then stretches apart by `MAX_QUIET_MS` or less are joined.
 
     Args:
-        levels_db: Level of each block, in dB, in time order, from `measure_sound`.
+        levels_db: Level of each block, in dB, in time order, from `measure_sound_levels`.
         block_ms: Length of each block, in milliseconds.
 
     Returns:
@@ -242,9 +258,9 @@ def sound_map(levels_db: list[float], block_ms: int = BLOCK_MS) -> SoundMap:
         >>> sound_map(levels).spans
         [SoundSpan(start_ms=200, end_ms=460)]
     """
-    if not levels_db:
+    ordered = sorted(level for level in levels_db if level > DIGITAL_SILENCE_DB)
+    if not ordered:
         return SoundMap(spans=[])
-    ordered = sorted(levels_db)
     noise = ordered[len(ordered) * NOISE_PERCENTILE // 100]
     threshold = noise + SOUND_OVER_NOISE_DB
     spans: list[SoundSpan] = []

@@ -10,10 +10,16 @@ from content_engine.piece_types.clip.domain.decision_rules import (
     edit_distance,
     emphasis_words,
     figures,
-    removed_words,
+    segment_words,
+    voiced_decision,
 )
 from content_engine.piece_types.clip.domain.sound import SoundMap, SoundSpan
-from content_engine.piece_types.clip.domain.timeline import Segment, build_timeline_from_segments
+from content_engine.piece_types.clip.domain.timeline import (
+    Segment,
+    build_timeline_from_segments,
+    words_to_clip_ms,
+)
+from content_engine.shared.transcript import Word
 from tests.unit.clip_decision_data import MOMENT, SPEC, WORDS, decision
 
 
@@ -273,7 +279,7 @@ def test_timeline_from_segments_needs_a_segment() -> None:
         build_timeline_from_segments(WORDS, [])
 
 
-def test_decision_words_follow_the_play_order_without_extra_cuts() -> None:
+def test_segment_words_follow_the_play_order() -> None:
     cold_open = decision(
         segments=[
             {"from_word": 80, "to_word": 82, "role": "hook"},
@@ -282,23 +288,62 @@ def test_decision_words_follow_the_play_order_without_extra_cuts() -> None:
         extra_cuts=[{"from_word": 2, "to_word": 3, "reason": "repeats"}],
     )
 
+    assert [word.i for word in segment_words(cold_open, WORDS)] == [80, 81, 82, 0, 1, 2, 3, 4]
     assert [word.i for word in decision_words(cold_open, WORDS)] == [80, 81, 82, 0, 1, 4]
+
+
+def _repeated(*positions: int) -> list[Word]:
+    """WORDS with "second," at `positions`."""
+    return [
+        word.model_copy(update={"text": "second,"}) if word.i in positions else word
+        for word in WORDS
+    ]
+
+
+# Only word 4 (2000-2300 ms) has sound.
+VOICED_FOUR = SoundMap(spans=[SoundSpan(start_ms=2000, end_ms=2300)])
 
 
 def test_a_repeated_word_at_an_extra_cut_keeps_the_copy_with_voice() -> None:
     # Words 3 and 4 say the same word; Claude cuts 4-6 and keeps 3, but only 4 sounds.
-    words = [
-        *WORDS[:3],
-        WORDS[3].model_copy(update={"text": "Second,"}),
-        WORDS[4].model_copy(update={"text": "second,"}),
-        *WORDS[5:],
-    ]
-    cut = decision(extra_cuts=[{"from_word": 4, "to_word": 6, "reason": "false start"}])
-    voiced_second = SoundMap(spans=[SoundSpan(start_ms=2000, end_ms=2300)])
+    words = _repeated(3, 4)
+    cut = decision(
+        extra_cuts=[{"from_word": 4, "to_word": 6, "reason": "false start"}],
+        emphasis=[
+            {"word": 3, "kind": "caption_keyword"},
+            {"word": 10, "kind": "zoom"},
+            {"word": 30, "kind": "zoom"},
+        ],
+    )
 
-    assert removed_words(cut, words) == {4, 5, 6}
-    assert removed_words(cut, words, voiced_second) == {3, 5, 6}
-    assert [w.i for w in decision_words(cut, words, voiced_second)][:5] == [0, 1, 2, 4, 7]
+    final = voiced_decision(cut, words, VOICED_FOUR)
+
+    assert [(c.from_word, c.to_word) for c in final.extra_cuts] == [(3, 3), (5, 6)]
+    assert emphasis_words(final, "caption_keyword") == [4]
+    assert check_decision(final, words, MOMENT, SPEC, sound=VOICED_FOUR) == []
+    timeline = decision_timeline(final, words, SPEC, sound=VOICED_FOUR)
+    # Words 0-2 end at 1300 + 120 = 1420 ms of clip; word 4 starts 60 ms into its cut.
+    assert words_to_clip_ms([4], words, timeline) == [1480]
+
+
+def test_no_swap_with_a_copy_outside_the_segment() -> None:
+    # The segment starts at word 4: word 3 is not in the clip, so it cannot replace it.
+    words = _repeated(3, 4)
+    cut = decision(
+        segments=[{"from_word": 4, "to_word": 99, "role": "body"}],
+        extra_cuts=[{"from_word": 4, "to_word": 6, "reason": "false start"}],
+    )
+
+    assert voiced_decision(cut, words, VOICED_FOUR) is cut
+
+
+def test_a_one_word_cut_between_two_copies_swaps_once() -> None:
+    words = _repeated(3, 4, 5)
+    cut = decision(extra_cuts=[{"from_word": 4, "to_word": 4, "reason": "stutter"}])
+
+    final = voiced_decision(cut, words, VOICED_FOUR)
+
+    assert [(c.from_word, c.to_word) for c in final.extra_cuts] == [(3, 3)]
 
 
 def test_emphasis_words_split_zooms_from_caption_keywords() -> None:

@@ -144,7 +144,7 @@ Todas tomadas por Alex sobre los clips o las mediciones; quedan en `docs/00` y e
 
 | Decisión | Valor | Motivo |
 | --- | --- | --- |
-| Hook en pantalla | Figtree Bold 60, blanco #FFFFFF, `keywords` en naranja #FF7B2A, caja negra, arriba desde y = 160, de 0 a 3 s | Opción 1 de las mostradas sobre fotogramas reales. Medido: caja en y = 160–313, a 38–91 px de la cara |
+| Hook en pantalla | Figtree Bold 60, blanco #FFFFFF, `keywords` en naranja #FF7B2A, caja negra, arriba desde y = 160, de 0 a 3 s | Opción 1 de las mostradas sobre fotogramas reales. Medido: caja en y = 160–313, a 33–85 px de la cara |
 | Logo | Ninguno | La regla base dice "none" |
 | Codificación | CRF 20, preset `faster` | §3 |
 | Techo del limitador | −2,5 dBTP (antes −2) | Con −2 el AAC subió el pico hasta 1,3 dB y 2 de 7 clips pasaron de −1 dBTP (peor −0,7); con −2,5 el peor queda en −1,6 dBTP y el volumen en −14,5 a −14,9 LUFS, 7 de 7; con −3, 2 clips quedan bajo −15 LUFS. La subida del AAC no es pareja (C: +0,1 dB con −2 y +0,9 con −2,5) |
@@ -184,9 +184,20 @@ Otra lección: **las comprobaciones no oyen.** Los 3 clips pasaban las comprobac
 - `verify-clip` suelto arma el timeline con `build_timeline(--from, --to)`, sin decisión ni mapa de sonido: no sirve para clips de `prototype` (marca saltos falsos). La verificación válida es la de `prototype`.
 - `check_decision` (T2.6) calcula la duración sin mapa de sonido, y los clips reales duran más: A 40,1 → 42,8 s, B 31,8 → 35,7 s, C 48,3 → 50,7 s. El paso `clip.decide` debería usar el mismo mapa.
 - El subtítulo de C dice "second," en minúscula: es el texto de la copia con voz.
-- `measure_sound` carga todo el audio en memoria (~115 MB por hora de grabación).
+- Los `caption_fixes` de Claude se validan pero `prototype` no los aplica a los subtítulos (ninguno de los 3 clips trae correcciones).
+- `measure_sound_levels` carga todo el audio en memoria: pico de 19,8 MB en los 198 s de la grabación, unos 360 MB por hora.
+- Las comprobaciones del hook miden `hook.ass` dibujado aparte: no ven un hook que falte en el clip (lo cubre una prueba de integración). Un hook que necesite 3 líneas recién se descubre en "hook clear of face", después del render.
+- La regla nueva de saltos acepta un movimiento de más de 20 px si la cara se movió lo mismo: si la detección de cara da un salto falso de un fotograma, la ventana lo sigue y la comprobación no lo marca.
 - Valores elegidos por el desarrollador o probando con una sola grabación: `SOUND_REACH_MS` (500), `SPILL_SILENCE_MS` (200), el umbral de 12 dB, los 60 y 120 ms del mapa, los 600 ms tras fin de frase y los 3 fotogramas de `TURN_LOOKBACK_FRAMES`.
 - Aviso de zona segura en los 3 clips: con la grabación en primer plano los subtítulos, debajo de la cara, caen en la zona de botones (`03` §11, ya conocido desde la T2.4).
+
+**Lo que encontró la revisión de código y se arregló** (sin cambiar los 3 clips: sus timelines, palabras de subtítulos y zooms salen idénticos):
+
+- Dos cortes vecinos estirados hacia el sonido podían cruzarse y repetir audio (no pasaba con `pause_max_ms` 500; con 400 la grabación repetía 418 y 466 ms). Ahora se unen en el punto medio.
+- El cambio a la copia con voz de una palabra repetida se hacía después de validar la decisión: un zoom o una palabra clave sobre la copia quitada habría detenido `prototype`. Ahora el cambio produce una decisión nueva, con los índices trasladados, que se vuelve a validar con `check_decision` y el mapa de sonido. `prototype --decision` también exige `--from/--to` para esa validación.
+- Si el sonido seguía de corrido desde una palabra quitada, el corte siguiente traía de vuelta su cola. Ahora no se mueve hacia ella.
+- Un audio con más de 10 % de silencio digital hacía que el ruido de la sala contara como voz. Ahora el silencio digital (≤ −90 dB) no cuenta para medir el ruido.
+- Lo esperado por la comprobación de palabras de los subtítulos sale de la decisión, no de la misma función que arma los subtítulos.
 
 **Pendientes con la agencia** (`07`, "Pendientes de confirmar con la agencia"):
 

@@ -1,5 +1,6 @@
 import pytest
 
+from content_engine.piece_types.clip.domain import camera_path as camera_path_module
 from content_engine.piece_types.clip.domain.camera_path import (
     MAX_SPEED_PX_S,
     CropKeyframe,
@@ -170,6 +171,40 @@ def test_zoom_does_not_wobble_the_window_center() -> None:
             i for i in range(1, len(centers) - 1) if centers[i - 1] == centers[i + 1] != centers[i]
         ]
         assert wobbles == [], f"{axis} wobbles at frames {wobbles}"
+
+
+def _exact_centers(monkeypatch: pytest.MonkeyPatch, centers: list[float]) -> None:
+    """Make the window's exact horizontal center follow `centers`, one per frame."""
+    exact = iter(centers)
+
+    def place(
+        center: float, size: int, face_start: float, face_size: float, frame_size: int
+    ) -> float:
+        if frame_size == FRAME_H:
+            return (frame_size - size) / 2
+        return next(exact) - size / 2
+
+    monkeypatch.setattr(camera_path_module, "place_window", place)
+
+
+def test_rounding_holds_the_center_until_it_moves_a_whole_pixel(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Test clip C, frame 1313: alone, the rounding gives 1138 -> 1137 -> 1138.
+    _exact_centers(monkeypatch, [1137.51, 1137.45, 1138.50, 1139.55])
+
+    path = camera_path(still_face(960, 133), FRAME_W, FRAME_H, duration_ms=133)
+
+    assert [center_x(keyframe) for keyframe in path.keyframes] == [1138, 1138, 1138, 1140]
+
+
+def test_rounding_starts_over_on_a_cut(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Frame 2 is a cut: 1137.45 rounds on its own to 1137 instead of holding 1138.
+    _exact_centers(monkeypatch, [1137.51, 1137.60, 1137.45, 1137.40])
+
+    path = camera_path(still_face(960, 133), FRAME_W, FRAME_H, duration_ms=133, cut_at_ms=[67])
+
+    assert [center_x(keyframe) for keyframe in path.keyframes] == [1138, 1138, 1137, 1137]
 
 
 # Step 6 · cut bridges
