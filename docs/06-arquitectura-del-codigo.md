@@ -186,13 +186,13 @@ worker/
     │   ├── post/  blog/  newsletter/  quote/  carousel/
     │   └── clip/
     │       ├── steps/                # decide, extract, analyze, compose, verify
-    │       └── domain/               # timeline, faces, camera_path, sendcmd, path_checks, verify, captions_ass, caption_checks, loudness, audio_checks, render_plan, ffmpeg_args, decision, decision_rules, decide_prompt, clip_spec (T2.6)
+    │       └── domain/               # timeline, faces, camera_path, sendcmd, path_checks, verify, captions_ass, caption_checks, loudness, audio_checks, render_plan, ffmpeg_args, decision, decision_rules, decide_prompt, clip_spec (T2.6), sound, hook_ass (T2.7)
     └── adapters/
         ├── db/                       # psycopg: repositorios y la cola
         ├── llm/anthropic.py
         ├── transcription/assemblyai.py
         ├── storage/s3.py
-        └── media/                    # ffmpeg.py (también mide el loudness), libass.py (subtítulos: copiar, medir, leer el registro), clip_probe.py (video y audio del clip), mediapipe_faces.py (pyright basic), face_preview.py, playwright_render.py
+        └── media/                    # ffmpeg.py (también mide el loudness), libass.py (subtítulos: copiar, medir, leer el registro), clip_probe.py (video y audio del clip), mediapipe_faces.py (pyright basic), face_preview.py, sound_levels.py (niveles del audio cada 10 ms, T2.7), playwright_render.py
 ```
 
 ### 5.2 Reglas de dependencia
@@ -293,7 +293,7 @@ Los archivos generados se guardan en el repo. CI los vuelve a generar y falla si
 
 | Capa | Herramienta | Qué se prueba | Dónde |
 | --- | --- | --- | --- |
-| Dominio del worker | pytest | Planificador, transiciones, timeline, camino de cámara, ASS, plan de render, argumentos de FFmpeg, verificación de cifras. Igual que en el render: cada prueba se comprueba quitando la pieza que protege, y los datos sintéticos se parecen a los reales en lo que importa (1 dic 2026, T2.6: con silencios fijos de 200 ms ninguna prueba veía que los cortes se tocan, cosa que pasa en 177 de los 308 silencios de la grabación; y un `decision_timeline` que ignoraba los cortes extra pasaba todo). Las pruebas con uniones usan silencios de 120 ms o menos y un *cold open* con la forma de `03` §4.1 | `worker/tests/unit` |
+| Dominio del worker | pytest | Planificador, transiciones, timeline, camino de cámara, ASS, plan de render, argumentos de FFmpeg, verificación de cifras. Igual que en el render: cada prueba se comprueba quitando la pieza que protege, y los datos sintéticos se parecen a los reales en lo que importa (1 dic 2026, T2.6: con silencios fijos de 200 ms ninguna prueba veía que los cortes se tocan, cosa que pasa en 177 de los 308 silencios de la grabación; y un `decision_timeline` que ignoraba los cortes extra pasaba todo). Las pruebas con uniones usan silencios de 120 ms o menos y un *cold open* con la forma de `03` §4.1. "La pieza" incluye su **conexión**: una regla nueva se prueba donde se conecta (timeline, camino, render), no solo con el doctest de su ayudante, y se comprueba desconectándola donde se llama (1 dic 2026, T2.7: con `previous_removed`, `previous_center` o `hook_file` desconectados pasaban todas las pruebas). Un módulo nuevo del dominio de un tipo de pieza o de un adaptador se agrega al árbol de §5.1: lo exige `worker/tests/unit/test_docs_tree.py` | `worker/tests/unit` |
 | Pasos del worker | pytest + adaptadores falsos | Cada handler con respuestas grabadas de Claude y AssemblyAI | `worker/tests/unit` |
 | Cola y repositorios | pytest + Supabase local | Toma sin duplicados, leases, dependencias, tope de costo | `worker/tests/integration` |
 | Render | pytest + FFmpeg real | Video sintético de FFmpeg (`testsrc2`, sin la grabación de prueba) → `ffprobe` y cada fotograma contra su ventana (resolución, duración, loudness). Todo filtro nuevo de FFmpeg lleva su prueba aquí; el CI usa FFmpeg 9.0.2 fijo (sha256) y ahí la prueba falla en vez de saltarse si falta (T2.3). Cada prueba se comprueba quitando la pieza que protege, que debe hacerla fallar; el video o audio sintético tiene que provocar el caso que esa pieza resuelve y parecerse al material real en lo que importa (T2.5, 30 nov 2026: con clics de 2 kHz, sin picos entre muestras, quitar el sobremuestreo del limitador no fallaba; con clics de 5 ms que cargaban el volumen, el clip quedó en −17,7 LUFS) | `worker/tests/integration` |

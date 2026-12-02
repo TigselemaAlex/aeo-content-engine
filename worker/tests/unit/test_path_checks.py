@@ -52,6 +52,69 @@ def test_steady_move_is_not_a_wobble() -> None:
     assert report.wobbles == []
 
 
+def test_peak_of_a_smooth_move_is_not_a_wobble() -> None:
+    # The center slows down, turns back and leaves: 654 -> 655 -> 654 is the peak.
+    xs = [650, 654, 655, 654, 651]
+
+    report = check_path(
+        [window(i, x=x) for i, x in enumerate(xs)],
+        STILL_FACE,
+        cut_frames=[],
+        frame_w=1920,
+        frame_h=1080,
+    )
+
+    assert report.wobbles == []
+
+
+def test_peak_after_a_held_frame_is_not_a_wobble() -> None:
+    # Test clip C, rounded centers 1152 -> 1150 -> 1150 -> 1149 -> 1150 -> 1154:
+    # the rounding hold left one still frame before the bottom of the turn.
+    xs = [c - 304 for c in (1152, 1150, 1150, 1149, 1150, 1154)]
+
+    report = check_path(
+        [window(i, x=x) for i, x in enumerate(xs)],
+        STILL_FACE,
+        cut_frames=[],
+        frame_w=1920,
+        frame_h=1080,
+    )
+
+    assert report.wobbles == []
+
+
+def test_peak_right_after_a_cut_still_counts_as_a_wobble() -> None:
+    # The move into frame 2 starts on the cut frame 1, from another shot.
+    xs = [600, 654, 655, 654, 654]
+
+    report = check_path(
+        [window(i, x=x) for i, x in enumerate(xs)],
+        STILL_FACE,
+        cut_frames=[1],
+        frame_w=1920,
+        frame_h=1080,
+    )
+
+    assert report.wobbles == [2]
+
+
+def test_window_that_keeps_up_with_a_fast_face_is_not_a_jump() -> None:
+    # The face moves 63 px every 100 ms, 21 px per frame; the window follows at 21.
+    fast_face = [face(t, x=760 + 63 * (t // 100)) for t in range(0, 2000, 100)]
+    xs = [656 + 21 * i for i in range(6)]
+
+    report = check_path(
+        [window(i, x=x) for i, x in enumerate(xs)],
+        fast_face,
+        cut_frames=[],
+        frame_w=1920,
+        frame_h=1080,
+    )
+
+    assert report.jumps == []
+    assert report.largest_move_px == 21
+
+
 def test_move_faster_than_top_speed_is_a_jump_unless_on_a_cut() -> None:
     # 600 px/s at 30 fps is 20 px per frame.
     xs = [656, 656, 680, 680, 704]

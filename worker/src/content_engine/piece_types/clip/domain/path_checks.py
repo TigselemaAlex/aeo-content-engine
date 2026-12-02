@@ -39,12 +39,14 @@ class PathReport(BaseModel):
             frames and both axes: 0 when the face is always fully inside, 0.05 for 5 %.
         jumps: Frames, outside cuts, where the window center moved more than
             `MAX_SPEED_PX_S` / fps = 600 / 30 = 20 px since the previous frame on
-            some axis, in frame order.
+            some axis, and more than the face did on that axis plus
+            `ROUNDING_SLACK_PX`, in frame order.
         largest_move_px: Largest move of the window center between two frames outside
             cuts, on one axis, in mezzanine pixels; a multiple of 0.5.
         wobbles: Frames where the window center goes a -> b -> a on some axis (the
-            frame differs from the two around it, which are equal), in frame order.
-            A cut on the frame or on the next one does not count.
+            frame differs from the two around it, which are equal) and was not
+            already moving toward b on the frame before, in frame order. A cut on the
+            frame or on the next one does not count.
     """
 
     frames: int
@@ -151,6 +153,50 @@ def _doubled_centers(keyframes: list[CropKeyframe]) -> tuple[list[int], list[int
     return xs, ys
 
 
+def _face_move(before: FaceBox | None, after: FaceBox | None) -> tuple[float, float]:
+    """Return how far the face box moved between two frames: its faster edge, per axis.
+
+    The window follows an edge of the face when `place_window` pushes it to keep the
+    face visible, so the faster of the two edges (left or right, top or bottom) is what
+    the window may have to match. No face on either frame gives 0.
+    """
+    if before is None or after is None:
+        return 0.0, 0.0
+    move_x = max(abs(after.x - before.x), abs(after.x + after.w - before.x - before.w))
+    move_y = max(abs(after.y - before.y), abs(after.y + after.h - before.y - before.h))
+    return move_x, move_y
+
+
+TURN_LOOKBACK_FRAMES = 3
+"""Frames looked back for the last move before a peak: 100 ms at 30 fps.
+
+The rounding hold of `camera_path` (`ROUNDING_HOLD_PX`) can leave one still frame just
+before the bottom of a smooth turn: on test clip C (T2.7) the exact center went
+1150.41 -> 1149.39 -> 1148.53 -> 1150.44 and the rounded one 1150 -> 1150 -> 1149 ->
+1150. Looking past still frames finds the move that led into the turn. 3 frames, 100 ms,
+chosen by the developer in T2.7 (3 was enough for the test clips; not compared with
+other values).
+"""
+
+
+def _turning_point(centers: list[int], frame: int, cuts: set[int]) -> bool:
+    """Whether a frame is the peak of a smooth move: the center was already heading there.
+
+    True when the move into `frame` keeps the direction of the last move before it,
+    found within `TURN_LOOKBACK_FRAMES` frames past any still ones, with no cut on the
+    way, so the camera slowed down and turned back instead of jumping out and back from
+    a still position.
+    """
+    step = centers[frame] - centers[frame - 1]
+    for earlier in range(frame - 1, max(frame - 1 - TURN_LOOKBACK_FRAMES, 0), -1):
+        if earlier in cuts:
+            return False
+        move = centers[earlier] - centers[earlier - 1]
+        if move:
+            return move * step > 0
+    return False
+
+
 def check_path(
     keyframes: list[CropKeyframe],
     faces: list[FaceBox],
@@ -168,10 +214,20 @@ def check_path(
        clipped to the frame (`face_cut_share`), may be cut on each side by at most
        `allowed_cut`. Frames without a face box are skipped.
     2. Jumps: outside cuts, the window center may move at most `MAX_SPEED_PX_S` / fps
-       = 600 / 30 = 20 px per frame on each axis. On a cut frame the camera jumps to
-       the face on purpose, so it is not checked.
+       = 600 / 30 = 20 px per frame on each axis, or as much as the faster edge of the
+       face moved on that axis plus `ROUNDING_SLACK_PX`: keeping the face visible
+       wins over the top speed (docs/03 §5.3). On a cut frame the camera jumps to the
+       face on purpose, so it is not checked. Decided by Alex in T2.7 (1 dec 2026),
+       when an earlier version of the timeline had the face's right edge of test clip
+       C move 21 px per frame and the window follow it at 20.85 px. With the current
+       clips the exception does not act: no move passes 20 px (largest 13, 13 and
+       20.0 px on A, B and C, docs/03 §5.7).
     3. Wobbles: the window center must not go a -> b -> a on consecutive frames, on
-       either axis, unless a cut falls on the middle frame or the next one.
+       either axis, unless a cut falls on the middle frame or the next one, or the
+       middle frame is the peak of a smooth move: the center was already heading
+       toward b on the frame before (`_turning_point`). Decided by Alex in T2.7: the
+       three test clips each had one such peak, 1-2 px, such as x 2436 -> 2440 ->
+       2442 -> 2440 -> 2434 (doubled centers) on clip C.
 
     Args:
         keyframes: One crop window per mezzanine frame, in frame order, from
@@ -206,14 +262,23 @@ def check_path(
         ([2], [4], 24.0)
         >>> check_path(keyframes, faces, cut_frames=[4], frame_w=1920, frame_h=1080).jumps
         []
+
+        A smooth move that slows down and turns back is not a wobble:
+
+        >>> turning = [
+        ...     CropKeyframe(t_ms=round(frame * 1000 / 30), x=x, y=0, w=608, h=1080)
+        ...     for frame, x in enumerate([650, 654, 655, 654, 651])
+        ... ]
+        >>> check_path(turning, faces, cut_frames=[], frame_w=1920, frame_h=1080).wobbles
+        []
     """
     cuts = set(cut_frames)
     cut_frame_ms = cut_frame_starts_ms(sorted(cuts), fps)
 
     face_cut_frames: list[int] = []
     worst_face_cut = 0.0
-    for frame, keyframe in enumerate(keyframes):
-        face = face_at(faces, keyframe.t_ms, cut_frame_ms)
+    frame_faces = [face_at(faces, keyframe.t_ms, cut_frame_ms) for keyframe in keyframes]
+    for frame, (keyframe, face) in enumerate(zip(keyframes, frame_faces, strict=True)):
         if face is None:
             continue
         cut_x = face_cut_share(keyframe.x, keyframe.w, face.x, face.w, frame_w)
@@ -229,9 +294,14 @@ def check_path(
     for frame in range(1, len(keyframes)):
         if frame in cuts:
             continue
-        move = max(abs(xs[frame] - xs[frame - 1]), abs(ys[frame] - ys[frame - 1])) / 2
-        largest_move = max(largest_move, move)
-        if move > max_move:
+        move_x = abs(xs[frame] - xs[frame - 1]) / 2
+        move_y = abs(ys[frame] - ys[frame - 1]) / 2
+        largest_move = max(largest_move, move_x, move_y)
+        face_x, face_y = _face_move(frame_faces[frame - 1], frame_faces[frame])
+        if any(
+            move > max_move and move > face + ROUNDING_SLACK_PX
+            for move, face in ((move_x, face_x), (move_y, face_y))
+        ):
             jumps.append(frame)
 
     wobbles = [
@@ -239,7 +309,10 @@ def check_path(
         for frame in range(1, len(keyframes) - 1)
         if frame not in cuts
         and frame + 1 not in cuts
-        and any(c[frame - 1] == c[frame + 1] != c[frame] for c in (xs, ys))
+        and any(
+            c[frame - 1] == c[frame + 1] != c[frame] and not _turning_point(c, frame, cuts)
+            for c in (xs, ys)
+        )
     ]
 
     return PathReport(

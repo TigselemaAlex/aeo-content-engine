@@ -1,10 +1,10 @@
-"""Draw a captions file with FFmpeg's libass and read what it drew and which fonts it used.
+"""Draw a captions or hook file with libass and read what it drew and which fonts it used.
 
 Shared by the compose (`ffmpeg.py`), which checks the font before burning the
-captions, and by `verify-clip`, which measures them. Only running FFmpeg and reading its
-log live here; the limits are applied by the pure clip domain (`caption_checks.py`).
-Boxes are pixels of the frame FFmpeg draws on, 1080x1920 by default. The `ffmpeg`
-program must be on the PATH.
+captions and the hook, and by `verify-clip`, which measures each file alone. Only
+running FFmpeg and reading its log live here; the limits are applied by the pure clip
+domain (`caption_checks.py`). Boxes are pixels of the frame FFmpeg draws on, 1080x1920
+by default. The `ffmpeg` program must be on the PATH.
 """
 
 import re
@@ -18,7 +18,7 @@ from content_engine.piece_types.clip.domain.caption_checks import (
     FontPick,
     check_fonts,
 )
-from content_engine.piece_types.clip.domain.captions_ass import Box, read_ass_style
+from content_engine.piece_types.clip.domain.captions_ass import STYLE_NAME, Box, read_ass_style
 from content_engine.piece_types.clip.domain.ffmpeg_args import (
     CAPTION_FONTS_DIR,
     CAPTIONS_FILE,
@@ -64,20 +64,25 @@ As libass logs it: `fontselect: failed to find any fallback with glyph 0x1F600 f
 """
 
 
-def stage_captions(captions_path: Path, fonts_dir: Path, work_dir: Path) -> None:
-    """Copy a captions file and the font files of a folder into FFmpeg's working folder.
+def stage_captions(
+    captions_path: Path, fonts_dir: Path, work_dir: Path, name: str = CAPTIONS_FILE
+) -> None:
+    """Copy an ASS file and the font files of a folder into FFmpeg's working folder.
 
-    They land as `CAPTIONS_FILE` and `CAPTION_FONTS_DIR`, so the `ass` filter gets bare
-    relative names (a Windows path such as `C:/...` breaks a filter option on its `:`,
-    docs/03 §5.6). Only the files with a `FONT_SUFFIXES` extension are copied, so a
-    license such as `OFL.txt` stays behind. A folder without fonts stops here, because
-    libass would not fail: it would draw with a system font (docs/03 §5.4).
+    They land as `name` (`CAPTIONS_FILE` or `HOOK_FILE`) and `CAPTION_FONTS_DIR`, so the
+    `ass` filter gets bare relative names (a Windows path such as `C:/...` breaks a
+    filter option on its `:`, docs/03 §5.6). Only the files with a `FONT_SUFFIXES`
+    extension are copied, so a license such as `OFL.txt` stays behind. A folder without
+    fonts stops here, because libass would not fail: it would draw with a system font
+    (docs/03 §5.4).
 
     Args:
         captions_path: The ASS file to copy.
         fonts_dir: Folder with the caption fonts, such as `assets/fonts`.
-        work_dir: The folder FFmpeg runs from, usually a new temporary one. It must not
-            have a `CAPTION_FONTS_DIR` folder yet.
+        work_dir: The folder FFmpeg runs from, usually a new temporary one. A second
+            call, for the hook, copies the fonts again over the same folder.
+        name: Name the file gets there. `CAPTIONS_FILE` by default; `HOOK_FILE` for
+            the hook.
 
     Raises:
         RuntimeError: If `fonts_dir` has no `.ttf`, `.otf` or `.ttc` file.
@@ -85,8 +90,8 @@ def stage_captions(captions_path: Path, fonts_dir: Path, work_dir: Path) -> None
     fonts = [path for path in sorted(fonts_dir.glob("*")) if path.suffix.lower() in FONT_SUFFIXES]
     if not fonts:
         raise RuntimeError(f"no font files (.ttf, .otf, .ttc) in {fonts_dir}")
-    shutil.copyfile(captions_path, work_dir / CAPTIONS_FILE)
-    (work_dir / CAPTION_FONTS_DIR).mkdir()
+    shutil.copyfile(captions_path, work_dir / name)
+    (work_dir / CAPTION_FONTS_DIR).mkdir(exist_ok=True)
     for font in fonts:
         shutil.copyfile(font, work_dir / CAPTION_FONTS_DIR / font.name)
 
@@ -161,7 +166,7 @@ def probe_captions(
     size: tuple[int, int] = (OUTPUT_W, OUTPUT_H),
     fps: int = 30,
 ) -> tuple[list[CaptionFrame], list[FontPick]]:
-    """Draw a captions file alone with libass and measure it on every frame.
+    """Draw a captions or hook file alone with libass and measure it on every frame.
 
     FFmpeg draws the captions over a transparent frame (`color=c=black@0`, RGBA) with
     the same `ass` filter as the compose (`captions_filter`, `alpha=1`). The box of
@@ -173,7 +178,7 @@ def probe_captions(
     (`-f null`); only the log is read.
 
     Args:
-        captions_path: The ASS file.
+        captions_path: The ASS file, of the captions or of the hook.
         fonts_dir: Folder with the font files the captions use.
         frames: Number of frames to draw, one per keyframe of the clip.
         highlight: Color plane (`r`, `g` or `b`) and lowest value of the highlight,
@@ -237,7 +242,9 @@ def probe_captions(
     return parse_caption_boxes(log, frames), parse_font_picks(log)
 
 
-def check_caption_fonts(captions_path: Path, fonts_dir: Path, frames: int) -> None:
+def check_caption_fonts(
+    captions_path: Path, fonts_dir: Path, frames: int, style_name: str = STYLE_NAME
+) -> None:
     """Stop before the compose if libass would draw the captions with another font.
 
     Draws the captions small (`FONT_CHECK_SIZE`) with `probe_captions` and applies
@@ -250,13 +257,15 @@ def check_caption_fonts(captions_path: Path, fonts_dir: Path, frames: int) -> No
         fonts_dir: Folder with the font files the captions use.
         frames: Number of frames to draw, one per keyframe of the clip, so every line
             of the file is drawn.
+        style_name: Style whose font is checked. `STYLE_NAME` by default;
+            `HOOK_STYLE_NAME` for the hook file.
 
     Raises:
         RuntimeError: If `fonts_dir` has no font file, FFmpeg exits with an error,
             nothing was drawn, or libass picked a font of another family or weight, or
             none.
         subprocess.TimeoutExpired: If FFmpeg runs for more than 300 s.
-        ValueError: If the file has no `Style: Caption,...` line (`read_ass_style`).
+        ValueError: If the file has no `Style: <style_name>,...` line (`read_ass_style`).
 
     Example:
         With the family misspelled as "Figtreee" in the ASS style, on Windows, it
@@ -265,7 +274,7 @@ def check_caption_fonts(captions_path: Path, fonts_dir: Path, frames: int) -> No
         passes, in 0.4 s (measured on 26 nov 2026).
     """
     _, fonts = probe_captions(captions_path, fonts_dir, frames, size=FONT_CHECK_SIZE)
-    check = check_fonts(fonts, read_ass_style(captions_path.read_text(encoding="utf8")))
+    check = check_fonts(fonts, read_ass_style(captions_path.read_text(encoding="utf8"), style_name))
     if not check.ok:
         raise RuntimeError(
             f"the captions need {check.limit.removeprefix('only ')} in {fonts_dir}, "

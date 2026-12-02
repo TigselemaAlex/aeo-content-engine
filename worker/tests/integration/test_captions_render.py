@@ -29,6 +29,7 @@ from content_engine.piece_types.clip.domain.captions_ass import (
     plan_captions,
 )
 from content_engine.piece_types.clip.domain.faces import FaceBox
+from content_engine.piece_types.clip.domain.hook_ass import HookStyle, hook_ass
 from content_engine.piece_types.clip.domain.timeline import Cut, Timeline
 from content_engine.shared.transcript import Word
 
@@ -133,6 +134,28 @@ def test_captions_are_burned_on_their_frames(tmp_path: Path) -> None:
     assert before is not None and at is not None and after is not None
     assert at - before > 100
     assert abs(after - at) < 3
+
+
+def test_the_hook_is_burned_above_the_face_until_its_end_frame(tmp_path: Path) -> None:
+    mezzanine, captions, hook, clip = (
+        tmp_path / "mezzanine.mp4",
+        tmp_path / "captions.ass",
+        tmp_path / "hook.ass",
+        tmp_path / "clip.mp4",
+    )
+    gray_mezzanine(mezzanine)
+    write_captions(captions)
+    hook.write_text(hook_ass("Only 10% of brands", ["10%"], HookStyle(), 30), encoding="utf8")
+
+    compose_clip(
+        mezzanine, KEYFRAMES, clip, captions_path=captions, fonts_dir=FONTS, hook_path=hook
+    )
+
+    frames = gray_frames(clip)
+    # The hook's black box starts at y = 160; the captions sit far below the face.
+    dark = [int((frame[150:330] < 40).sum()) for frame in frames]
+    assert min(dark[:29]) > 5_000
+    assert max(dark[31:]) == 0
 
 
 def test_the_orange_survives_the_bt709_clip(tmp_path: Path) -> None:

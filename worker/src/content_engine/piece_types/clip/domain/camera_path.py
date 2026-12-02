@@ -323,7 +323,24 @@ def cut_frame_starts_ms(cut_frames: list[int], fps: int = 30) -> list[int]:
     return [round(frame * 1000 / fps) for frame in cut_frames]
 
 
-def _whole_start(start: float, size: int, frame_size: int) -> int:
+ROUNDING_HOLD_PX = 1.0
+"""The rounded center stays put while the exact center is closer than this to it.
+
+Rounding alone turned the bottom of a smooth turn into a 1 px blip: on test clip C, at
+frame 1303, the exact center went 1139.56 -> 1139.47 -> 1139.50 and the rounded one
+1140 -> 1139 -> 1140 (T2.7, decided by Alex on 1 dec 2026; docs/03 §5.3). Holding until
+the exact center is 1 px away gives 1140 -> 1140 -> 1140. 0.75 px, tried first, missed test clip A,
+where a still camera moved 0.65 px and back (1238.10 -> 1238.75 -> 1237.50, rounded
+1238 -> 1239 -> 1238); 1 px worked on the 3 test clips. The held window can lag the
+exact path by almost 1 px (`face_at` rounds the face by up to 0.5 px more), so keeping
+the face inside the window is not guaranteed by this rule alone: the 3 test clips pass
+the `verify-clip` check "face inside window", and no other material has been tried.
+"""
+
+
+def _whole_start(
+    start: float, size: int, frame_size: int, previous_center: int | None = None
+) -> int:
     """Round a window start to whole pixels by rounding its center, kept inside the frame.
 
     The center is rounded first, then the start is center - size // 2, exact because
@@ -333,10 +350,15 @@ def _whole_start(start: float, size: int, frame_size: int) -> int:
     490 -> 491 -> 490. Measured on the test stretch (words 29 to 108): 7 vertical
     wobbles, 6 of them at the end of the last zoom (frames 934 to 947); 0 with this.
 
+    With `previous_center`, the rounded center of the previous frame, it is kept while
+    the exact center is less than `ROUNDING_HOLD_PX` from it.
+
     Args:
         start: Left or top edge of the window from `place_window`, in mezzanine pixels.
         size: Window size on this axis, in pixels, even.
         frame_size: Width or height of the mezzanine frame, in pixels.
+        previous_center: Rounded center of the previous frame, or None on the first
+            frame and on a cut.
 
     Returns:
         The start in whole pixels, between 0 and `frame_size - size`.
@@ -348,8 +370,18 @@ def _whole_start(start: float, size: int, frame_size: int) -> int:
 
         >>> _whole_start(14.5, 952, 1080), _whole_start(13.5, 954, 1080)
         (14, 13)
+
+        Test clip C, frame 1303: the exact center 1139.47 alone rounds to 1139, but after
+        1140 it is held (0.53 px away), and so is 1139.50 (0.50 px). A center 1 px or
+        more away, such as 1141.2, moves on.
+
+        >>> [_whole_start(c - 276, 552, 1920, 1140) + 276 for c in (1139.47, 1139.5, 1141.2)]
+        [1140, 1140, 1141]
     """
-    center = round(start + size / 2)
+    exact = start + size / 2
+    center = round(exact)
+    if previous_center is not None and abs(exact - previous_center) < ROUNDING_HOLD_PX:
+        center = previous_center
     return min(max(center - size // 2, 0), frame_size - size)
 
 
@@ -752,14 +784,9 @@ def camera_path(
             target_x = spring_x.settle(x + w / 2, target_x)
             target_y = spring_y.settle(y + h / 2, target_y)
 
-        keyframes.append(
-            CropKeyframe(
-                t_ms=t_ms,
-                x=_whole_start(x, w, frame_w),
-                y=_whole_start(y, h, frame_h),
-                w=w,
-                h=h,
-            )
-        )
+        held = None if is_cut or not keyframes else keyframes[-1]
+        whole_x = _whole_start(x, w, frame_w, None if held is None else held.x + held.w // 2)
+        whole_y = _whole_start(y, h, frame_h, None if held is None else held.y + held.h // 2)
+        keyframes.append(CropKeyframe(t_ms=t_ms, x=whole_x, y=whole_y, w=w, h=h))
 
     return CameraPath(keyframes=keyframes, no_face=find_no_face_ranges(faces, duration_ms))

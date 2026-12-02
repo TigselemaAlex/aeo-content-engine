@@ -135,7 +135,18 @@ def frame_counts(cuts: list[Cut], fps: int = 30) -> list[int]:
     return counts
 
 
-def concat_filter(frame_counts: list[int], fps: int = 30) -> str:
+JOIN_FADE_MS = 10
+"""Fade at both ends of each audio cut, in milliseconds, so a join never clicks.
+
+Decided by Alex in T2.7 (1 dec 2026): the cuts were joined dry, and once they follow
+the real end of the voice (`sound.py`) a join can land on sound; on test clip B the
+join before "Why?" made the biggest sample jump of the clip, 1.3 times its 99.9th
+percentile (docs/03 §5.2). 10 ms is too short to hear as a fade and does not change
+any length.
+"""
+
+
+def concat_filter(frame_counts: list[int], fps: int = 30, audio_ms: list[int] | None = None) -> str:
     """Join the video cuts and the audio cuts as two separate tracks.
 
     Inputs come in pairs: 2k is the video of cut k and 2k + 1 its audio.
@@ -147,10 +158,17 @@ def concat_filter(frame_counts: list[int], fps: int = 30) -> str:
     to `fps`, keeps only its first frames (`trim=end_frame`) and resets its timestamps
     again before the join.
 
+    With `audio_ms`, each audio cut fades in and out over `JOIN_FADE_MS` at its ends
+    (`afade`, docs/03 §5.2): the fade-in starts at 0 and the fade-out at
+    (length - `JOIN_FADE_MS`) / 1000 s, both lasting 10 / 1000 = 0.010 s. The length
+    of an audio cut is its duration in `Timeline.cuts`, so no length changes.
+
     Args:
         frame_counts: Frames of each cut, in play order, as returned by the function
             `frame_counts`.
         fps: Frames per second of the mezzanine. 30 by default (docs/03 §5.2).
+        audio_ms: Length of each audio cut, in milliseconds, to place its fade out.
+            None joins the audio dry.
 
     Returns:
         A `-filter_complex` graph whose outputs are `[v]` (video) and `[a]` (audio).
@@ -165,6 +183,14 @@ def concat_filter(frame_counts: list[int], fps: int = 30) -> str:
         [2:v]setpts=PTS-STARTPTS,fps=30,trim=end_frame=76,setpts=PTS-STARTPTS[v1]
         [v0][v1]concat=n=2:v=1:a=0[v]
         [1:a][3:a]concat=n=2:v=0:a=1[a]
+
+        With audio cuts of 1767 and 2533 ms, each audio gets its two fades; the
+        fade-outs start at (1767 - 10) / 1000 = 1.757 s and (2533 - 10) / 1000 = 2.523 s:
+
+        >>> for part in concat_filter([53, 76], audio_ms=[1767, 2533]).split(";")[2:4]:
+        ...     print(part)
+        [1:a]asetpts=PTS-STARTPTS,afade=t=in:d=0.010,afade=t=out:st=1.757:d=0.010[a0]
+        [3:a]asetpts=PTS-STARTPTS,afade=t=in:d=0.010,afade=t=out:st=2.523:d=0.010[a1]
     """
     cut_count = len(frame_counts)
     video_parts = [
@@ -172,10 +198,23 @@ def concat_filter(frame_counts: list[int], fps: int = 30) -> str:
         for k, count in enumerate(frame_counts)
     ]
     video_labels = "".join(f"[v{k}]" for k in range(cut_count))
-    audio_labels = "".join(f"[{2 * k + 1}:a]" for k in range(cut_count))
+    fade = seconds(JOIN_FADE_MS)
+    audio_parts = (
+        [
+            f"[{2 * k + 1}:a]asetpts=PTS-STARTPTS,afade=t=in:d={fade},"
+            f"afade=t=out:st={seconds(length - JOIN_FADE_MS)}:d={fade}[a{k}]"
+            for k, length in enumerate(audio_ms)
+        ]
+        if audio_ms is not None
+        else []
+    )
+    audio_labels = "".join(
+        f"[a{k}]" if audio_ms is not None else f"[{2 * k + 1}:a]" for k in range(cut_count)
+    )
     return ";".join(
         [
             *video_parts,
+            *audio_parts,
             f"{video_labels}concat=n={cut_count}:v=1:a=0[v]",
             f"{audio_labels}concat=n={cut_count}:v=0:a=1[a]",
         ]
@@ -231,7 +270,11 @@ def build_extract_args(source: str, timeline: Timeline, output: str, fps: int = 
     args.extend(
         [
             "-filter_complex",
-            concat_filter(frame_counts=frame_counts(cuts=timeline.video_cuts, fps=fps), fps=fps),
+            concat_filter(
+                frame_counts=frame_counts(cuts=timeline.video_cuts, fps=fps),
+                fps=fps,
+                audio_ms=[cut.end_ms - cut.start_ms for cut in timeline.cuts],
+            ),
             "-map",
             "[v]",
             "-map",
@@ -339,18 +382,23 @@ def ffmpeg_supports_variable_crop(version_output: str) -> bool:
     return major is None or major >= MIN_FFMPEG_MAJOR
 
 
-COMPOSE_CRF = 18
+COMPOSE_CRF = 20
 """H.264 quality of the vertical clip (`-crf`): the lower, the better and the larger.
 
-Provisional: picked by the developer, not measured; T2.7 measures the time per clip.
-The mezzanine uses CRF 16 (docs/03 §5.2).
+Chosen by Alex in T2.7 (1 dec 2026) with `COMPOSE_PRESET`, from 20 renders of test
+clip C (48.3 s) compared by VMAF with a CRF 1 render: `faster` with CRF 20 gives VMAF
+98.0 (worst frame 92.6), 37.8 MB and 23.1 s of compose, against 97.6, 43.3 MB and
+19.1 s for the provisional `veryfast` with CRF 18 (docs/03 §5.6). The mezzanine uses
+CRF 16 (docs/03 §5.2).
 """
 
-COMPOSE_PRESET = "veryfast"
+COMPOSE_PRESET = "faster"
 """x264 speed preset of the vertical clip (`-preset`): faster ones encode quicker, larger.
 
-Provisional: picked by the developer, not measured; T2.7 measures the time per clip. The
-mezzanine uses `veryfast` too (docs/03 §5.2).
+Chosen by Alex in T2.7 with `COMPOSE_CRF` (see there). `medium` and `slow` gain about
+0.1 VMAF over `faster` at CRF 20 (98.15 against 98.03) and take 9 to 20 s more on
+clip C (32.1 and 42.7 s against 23.1 s, docs/03 §5.6). The
+mezzanine keeps `veryfast` (docs/03 §5.2).
 """
 
 COMPOSE_AUDIO_BITRATE = "256k"
@@ -359,8 +407,9 @@ COMPOSE_AUDIO_BITRATE = "256k"
 The AAC encode raises the true peak the limiter left: by 0.1 to 0.4 dB at 256 kbps and
 by 0.3 to 1.5 dB at 192 kbps, the mezzanine's bitrate (two runs on the test stretch with
 limiter ceilings from -1 to -3 dBTP: 7 on an audio-only file, 5 on the clip). With the
--2 dBTP ceiling (`LIMITER_CEILING_DBTP`) the clip's peak goes from -2.00 to -1.91 dBTP
-at 256 kbps, under the -1 limit, and would reach -0.64 at 192 kbps. It costs
+-2 dBTP ceiling of T2.5 the clip's peak went from -2.00 to -1.91 dBTP at 256 kbps,
+under the -1 limit, and would reach -0.64 at 192 kbps; the ceiling is now -2.5
+(`LIMITER_CEILING_DBTP`). It costs
 (256 - 192) kbit/s x 60 s / 8 = 480 KB more per minute than 192 kbps. Chosen by Alex on
 30 nov 2026 (docs/03 §5.6).
 """
@@ -382,6 +431,9 @@ CAPTIONS_FILE = "captions.ass"
 A bare relative name, because a Windows path such as `C:/...` breaks a filter option on
 its `:` (docs/03 §5.6); `stage_captions` copies the file there.
 """
+
+HOOK_FILE = "hook.ass"
+"""Name the hook file gets in the temporary folder FFmpeg runs from (see `CAPTIONS_FILE`)."""
 
 CAPTION_FONTS_DIR = "fonts"
 """Name the caption fonts folder gets in the temporary folder FFmpeg runs from.
@@ -419,6 +471,7 @@ def compose_filter(
     commands_file: str,
     captions_file: str | None = None,
     fonts_dir: str = CAPTION_FONTS_DIR,
+    hook_file: str | None = None,
 ) -> str:
     """Build the `-filter_complex` graph that crops along the camera path and scales to 9:16.
 
@@ -441,6 +494,7 @@ def compose_filter(
     5. Only with `captions_file`: the `ass` filter of `captions_filter`, at the end of
        the chain, so the captions are drawn at 1080x1920 and are never cropped or
        scaled (docs/03 §5.6).
+    6. Only with `hook_file`: a second `ass` filter with the hook, after the captions.
 
     Args:
         first: Crop window of frame 0, from `camera_path`.
@@ -450,7 +504,9 @@ def compose_filter(
         captions_file: ASS file to burn after the scale (`captions_filter`), as a bare
             file name. None adds no captions.
         fonts_dir: Folder with the caption fonts, as a bare folder name.
-            `CAPTION_FONTS_DIR` by default; unused without `captions_file`.
+            `CAPTION_FONTS_DIR` by default; unused without `captions_file` or `hook_file`.
+        hook_file: ASS file of the hook (`hook_ass`), as a bare file name. None adds
+            no hook.
 
     Returns:
         The graph, with the mezzanine as input `[0:v]` and the clip video as `[v]`.
@@ -471,12 +527,20 @@ def compose_filter(
 
         >>> compose_filter(first, "crop.cmd", "captions.ass").split(",")[-2:]
         ['format=yuv420p', 'ass=filename=captions.ass:fontsdir=fonts[v]']
+
+        With the hook as well, a second `ass` filter follows the captions' one, so the
+        hook is drawn on top of them:
+
+        >>> compose_filter(first, "crop.cmd", "captions.ass", hook_file="hook.ass").split(",")[-2:]
+        ['ass=filename=captions.ass:fontsdir=fonts', 'ass=filename=hook.ass:fontsdir=fonts[v]']
     """
-    captions = f",{captions_filter(captions_file, fonts_dir)}" if captions_file else ""
+    overlays = "".join(
+        f",{captions_filter(name, fonts_dir)}" for name in (captions_file, hook_file) if name
+    )
     return (
         f"[0:v]sendcmd=f={commands_file},"
         f"{CROP_FILTER}={first.w}:{first.h}:{first.x}:{first.y}:exact=1,"
-        f"scale={OUTPUT_W}:{OUTPUT_H}:flags={SCALE_FLAGS},setsar=1,format=yuv420p{captions}[v]"
+        f"scale={OUTPUT_W}:{OUTPUT_H}:flags={SCALE_FLAGS},setsar=1,format=yuv420p{overlays}[v]"
     )
 
 
@@ -489,6 +553,7 @@ def build_compose_args(
     fps: int = 30,
     captions_file: str | None = None,
     fonts_dir: str = CAPTION_FONTS_DIR,
+    hook_file: str | None = None,
 ) -> list[str]:
     """Build the FFmpeg arguments that turn the mezzanine into the vertical clip.
 
@@ -496,7 +561,7 @@ def build_compose_args(
     `fps`, with `+faststart` so it can start playing before it is fully downloaded
     (docs/03 §5.6), with `COMPOSE_PRESET` and `COMPOSE_CRF`. The audio is the
     mezzanine's, the only input, so nothing else can be mixed in (docs/03 §5.6). It goes
-    through `audio_filter` (fixed gain and peak limiter at -2 dBTP), in the same
+    through `audio_filter` (fixed gain and peak limiter at -2.5 dBTP), in the same
     `-filter_complex` as the video after a `;`, and is encoded once, as AAC at
     `COMPOSE_AUDIO_BITRATE` (256 kbps) and `AUDIO_RATE` (48 kHz). The channels are the
     mezzanine's: nothing forces stereo, so a mono mezzanine gives a mono clip (docs/03
@@ -514,11 +579,13 @@ def build_compose_args(
         captions_file: ASS file to burn, as a bare file name (see `compose_filter`).
             None adds no captions.
         fonts_dir: Folder with the caption fonts, as a bare folder name.
-            `CAPTION_FONTS_DIR` by default; unused without `captions_file`.
+            `CAPTION_FONTS_DIR` by default; unused without `captions_file` or `hook_file`.
+        hook_file: ASS file of the hook, as a bare file name (see `compose_filter`).
+            None adds no hook.
 
     Returns:
-        The arguments to pass after the `ffmpeg` program name. Captions only change
-        the `-filter_complex` graph.
+        The arguments to pass after the `ffmpeg` program name. Captions and hook only
+        change the `-filter_complex` graph.
 
     Example:
         The test stretch, with its first window and its gain of +14.44 dB:
@@ -530,7 +597,7 @@ def build_compose_args(
         >>> args[:3], args[5:9]
         (['-y', '-i', 'mezzanine.mp4'], ['-map', '[v]', '-map', '[a]'])
         >>> args[9:17]
-        ['-c:v', 'libx264', '-profile:v', 'high', '-preset', 'veryfast', '-crf', '18']
+        ['-c:v', 'libx264', '-profile:v', 'high', '-preset', 'faster', '-crf', '20']
         >>> args[17:25]
         ['-r', '30', '-c:a', 'aac', '-b:a', '256k', '-ar', '48000']
         >>> args[25:]
@@ -541,6 +608,7 @@ def build_compose_args(
         commands_file=commands_file,
         captions_file=captions_file,
         fonts_dir=fonts_dir,
+        hook_file=hook_file,
     )
     return [
         "-y",

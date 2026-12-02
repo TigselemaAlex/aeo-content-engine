@@ -177,7 +177,7 @@ def test_silent_audio_has_no_gain(integrated: float) -> None:
 def test_audio_filter_limits_at_four_times_the_rate_and_keeps_the_length() -> None:
     assert audio_filter(14.44) == (
         "[0:a]volume=14.44dB,aresample=192000,"
-        "alimiter=limit=0.794328:attack=5:release=50:level=false:latency=true,"
+        "alimiter=limit=0.749894:attack=5:release=50:level=false:latency=true,"
         "aresample=48000,asetpts=N/SR/TB[a]"
     )
 

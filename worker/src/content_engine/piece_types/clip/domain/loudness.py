@@ -24,8 +24,9 @@ LOUDNESS_TOLERANCE_LU = 1.0
 """How far the clip's integrated loudness may land from `TARGET_LUFS`, in LU.
 
 `verify-clip` accepts -14 +/- 1 LUFS, approved by Alex on 30 nov 2026 (docs/03 §5.7).
-The test stretch's clip lands at -14.5 LUFS: the limiter takes 0.5 LU off the gain
-(docs/03 §5.6).
+The test stretch's clip landed at -14.5 LUFS in T2.5 (ceiling -2 dBTP): the limiter takes
+0.5 LU off the gain (docs/03 §5.6). In T2.7, with -2.5 dBTP, 7 clips landed between -14.5
+and -14.9 LUFS.
 """
 
 MAX_TRUE_PEAK_DBTP = -1.0
@@ -33,18 +34,21 @@ MAX_TRUE_PEAK_DBTP = -1.0
 
 The default `true_peak_db` (docs/03 §2.3 and §5.7). Unlike -14 LUFS, it does not come
 from the agency, which only asks for -14 LUFS: docs/03 §2.3 added it as a standard
-(decision "Audio del clip", docs/00). The test stretch's clip peaks at -1.9 dBTP.
+(decision "Audio del clip", docs/00). The test stretch's clip peaked at -1.9 dBTP in T2.5
+(ceiling -2 dBTP); with the -2.5 ceiling of T2.7 the 3 test clips peak at -2.2 dBTP.
 """
 
-LIMITER_CEILING_DBTP = -2.0
-"""Ceiling of the peak limiter, in dBTP: 1 dB below `MAX_TRUE_PEAK_DBTP`.
+LIMITER_CEILING_DBTP = -2.5
+"""Ceiling of the peak limiter, in dBTP: 1.5 dB below `MAX_TRUE_PEAK_DBTP`.
 
-The 1 dB margin is for the AAC encode, which comes after the limiter and raises the
-peak when it compresses: by 0.1 to 0.4 dB at 256 kbps and by 0.3 to 1.5 dB at 192 kbps,
-measured in two runs on the test stretch with ceilings from -1 to -3 dBTP (7 ceilings
-on an audio-only file, 5 on the clip). On the clip, with this ceiling, the peak goes
-from -2.00 to -1.91 dBTP at 256 kbps and would reach -0.64 at 192 kbps. Chosen by Alex
-on 30 nov 2026 (docs/03 §5.6).
+The margin is for the AAC encode, which comes after the limiter and raises the peak
+when it compresses. T2.5 chose -2 (Alex, 30 nov 2026) from the test stretch, where AAC
+at 256 kbps added 0.1 to 0.4 dB. In T2.7 (1 dec 2026), on 7 clips of the test
+recording, -2 let AAC add up to 1.3 dB and 2 clips peaked at -0.7 and -0.9 dBTP; with
+-2.5 all 7 passed (worst peak -1.6 dBTP, loudness -14.5 to -14.9 LUFS), and -3 left
+2 clips under -15 LUFS. The rise does not grow evenly with the ceiling (clip C: +0.1 dB
+at -2, +0.9 at -2.5), so the margin is measured, not guaranteed. Chosen by Alex
+(docs/03 §5.6).
 """
 
 LIMITER_RATE = 192_000
@@ -79,10 +83,10 @@ class Loudness(BaseModel):
     Attributes:
         integrated_lufs: Integrated loudness of the whole track, in LUFS. -inf
             (`loudnorm`) or -70.0 (`ebur128`) for silence. Test stretch: -28.44 LUFS on
-            the mezzanine, -14.5 on the clip.
+            the mezzanine, -14.5 on the clip (T2.5, ceiling -2 dBTP).
         true_peak_dbtp: True peak, in dBTP: the highest point of the sound wave,
             including between samples. -inf for silence. Test stretch: -10.16 dBTP on
-            the mezzanine, -1.9 on the clip.
+            the mezzanine, -1.9 on the clip (T2.5, ceiling -2 dBTP).
         range_lu: Loudness range (LRA), in LU. `verify-clip` only reports it, with no
             limit (docs/03 §5.7). Test stretch: 5.4 LU on the mezzanine with
             `loudnorm`, 4.9 on the clip with `ebur128`.
@@ -169,8 +173,8 @@ def parse_ebur128_summary(log: str) -> Loudness:
     (`I:`), the loudness range (`LRA:`) and the `Peak:` of the `True peak:` section. The
     meter writes that peak in dBFS, but it is the true peak, in dBTP. With
     `peak=sample+true` it also prints a `Sample peak:` section first, which is skipped:
-    on the test stretch's clip the sample peak is -2.0 and the true peak -1.9. Silence
-    reads as -70.0 LUFS and a -inf peak.
+    on the test stretch's clip (T2.5, ceiling -2 dBTP) the sample peak is -2.0 and the
+    true peak -1.9. Silence reads as -70.0 LUFS and a -inf peak.
 
     Args:
         log: FFmpeg's error output (stderr) of an `ebur128` run, as text.
@@ -275,27 +279,28 @@ def audio_filter(gain_db: float, ceiling_dbtp: float = LIMITER_CEILING_DBTP) -> 
     On the test stretch, measured with the peak of each 10 ms window, the limiter
     lowers the audio by more than 0.5 dB in 5.1 % of the windows, by more than 3 dB in
     0.9 %, and by 6.3 dB at most: only consonants and knocks. With the mean (RMS) level
-    of each window instead, 5.1 %, 0.8 % and 5.7 dB. The clip lands at -14.5 LUFS and
-    -1.9 dBTP.
+    of each window instead, 5.1 %, 0.8 % and 5.7 dB. These numbers and the clip's
+    -14.5 LUFS and -1.9 dBTP are from T2.5, with a ceiling of -2 dBTP; the ceiling is now
+    -2.5 (`LIMITER_CEILING_DBTP`).
 
     Args:
         gain_db: Fixed gain, in dB, from `normalization_gain_db`. Negative lowers the
             audio.
-        ceiling_dbtp: Ceiling of the limiter, in dBTP. `LIMITER_CEILING_DBTP` (-2) by
+        ceiling_dbtp: Ceiling of the limiter, in dBTP. `LIMITER_CEILING_DBTP` (-2.5) by
             default.
 
     Returns:
         The audio part of the compose's `-filter_complex` graph, from `[0:a]` to `[a]`.
 
     Example:
-        The test stretch's gain is +14.44 dB and the ceiling -2 dBTP, so the limit is
-        10 ^ (-2 / 20) = 0.794328.
+        The test stretch's gain is +14.44 dB and the ceiling -2.5 dBTP, so the limit is
+        10 ^ (-2.5 / 20) = 0.749894.
 
         >>> for part in audio_filter(14.44).split(","):
         ...     print(part)
         [0:a]volume=14.44dB
         aresample=192000
-        alimiter=limit=0.794328:attack=5:release=50:level=false:latency=true
+        alimiter=limit=0.749894:attack=5:release=50:level=false:latency=true
         aresample=48000
         asetpts=N/SR/TB[a]
     """

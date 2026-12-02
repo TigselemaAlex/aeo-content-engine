@@ -6,11 +6,47 @@ transcript word list. Every `Cut` is in milliseconds of the original video's clo
 mezzanine (docs/03 §5.2). Frame counts assume the mezzanine's constant 30 fps.
 """
 
+import re
 from typing import Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from content_engine.piece_types.clip.domain.sound import MAX_QUIET_MS, SoundMap
 from content_engine.shared.transcript import Word
+
+SOUND_REACH_MS = 500
+"""How far a cut edge may move from the transcript time to reach the real end of a sound.
+
+Measured in T2.7 on the 40 pauses over 500 ms of the test recording: the sound goes on
+past the transcript end by 35 ms in the median and 224 ms at the 90th percentile, up to
+437 ms after "40%.", and starts before the transcript start by 85 ms in the median and
+253 ms at the 90th percentile, up to 422 ms. 500 ms covers them; longer tails are
+breaths or noise ("SEO." 887 ms). Chosen by the developer, not compared with others.
+"""
+
+NUMBER_REACH_MS = 1000
+"""How far the end of a word with digits may move to reach the end of its sound.
+
+AssemblyAI writes several spoken words as one figure, "ten percent" as "10%.", with the
+time of the first one only: on test clip B "10%." ends at 98542 ms, after "ten", and
+"percent" sounds at 98900-99250, 708 ms later (T2.7, decided by Alex on 1 dec 2026).
+"""
+
+NUMBER_JOIN_MS = 300
+"""Silence the sound of a figure may pause and go on: 250 ms between "ten" and "percent"."""
+
+LONG_PAUSE_MS = 1000
+"""A silence after the end of a sentence longer than this keeps `SENTENCE_PAUSE_MS`."""
+
+SENTENCE_PAUSE_MS = 600
+"""Silence kept for a long pause after the end of a sentence, half on each side.
+
+Chosen by Alex in T2.7 (1 dec 2026) after "40%. Why?" on test clip B, where a 2271 ms
+pause cut to the 180 ms of the margins sounded abrupt (docs/03 §5.1).
+"""
+
+SENTENCE_END = re.compile(r"[.!?…]['\"”’)\]]*$")
+"""Punctuation that ends a sentence, optionally followed by closing quotes or brackets."""
 
 
 class Segment(BaseModel):
@@ -366,8 +402,11 @@ def split_at_long_pauses(
     The silence between two words is the next word's start minus this word's end.
     When it is longer than `pause_max_ms` the segment is split there, the same way a
     filler splits it (docs/03 §5.1, step 3). There is no separate pause length: the
-    silence left in the clip is the cut margins, about 120 + 60 = 180 ms (decision
-    "Pausas largas en el timeline", docs/00).
+    silence left in the clip is made by the cut margins (decision "Pausas largas en el
+    timeline", docs/00). Those are 120 + 60 = 180 ms plus whatever the real sound goes
+    past the transcript marks (`segment_to_padded_cut` with `sound`). After `.`, `?` or
+    `!` and an original pause over `LONG_PAUSE_MS` (1 s), `build_timeline_from_segments`
+    gives each side 300 ms instead, 600 ms in total (`SENTENCE_PAUSE_MS`).
 
     Args:
         segment: The word range to split.
@@ -418,15 +457,32 @@ def split_at_long_pauses(
 
 
 def segment_to_padded_cut(
-    segment: Segment, words: list[Word], pad_before_ms: int = 60, pad_after_ms: int = 120
+    segment: Segment,
+    words: list[Word],
+    pad_before_ms: int = 60,
+    pad_after_ms: int = 120,
+    sound: SoundMap | None = None,
+    previous_removed: bool = False,
 ) -> Cut:
     """Return the time range of a segment with a margin on each side.
 
     The margins keep the first and last syllables whole: the cut never ends inside a
-    word (docs/03 §5.1, step 4). The start moves `pad_before_ms` earlier but never
-    before 0 nor before the previous word ends. The end moves `pad_after_ms` later but
-    never past the start of the next word. After the last word of the transcript the
-    end is not limited.
+    word (docs/03 §5.1, step 4). With `sound`, each edge first moves to where the
+    sound around the word really starts or ends, at most `SOUND_REACH_MS` (500 ms)
+    away: AssemblyAI can mark a word shorter than it sounds (T2.7). Then the start
+    moves `pad_before_ms` earlier but never before 0 nor before the previous word
+    ends, and the end moves `pad_after_ms` later but never past the start of the next
+    word. After the last word of the transcript the end is not limited.
+
+    The sound rules (docs/03 §5.1, step 4) are:
+
+    - A word with digits ("10%.") may stretch its end up to `NUMBER_REACH_MS` and jump
+      silences up to `NUMBER_JOIN_MS`, because AssemblyAI writes "ten percent" as one
+      word with the time of "ten" alone.
+    - If the previous word was removed and its time runs into the first sound of this
+      segment (`SoundMap.spilled_start`), the segment starts at that sound.
+    - If the sound at the start runs on without a break into a removed word, the start
+      stays put, so the tail of the removed word does not come back.
 
     Args:
         segment: The word range.
@@ -437,6 +493,11 @@ def segment_to_padded_cut(
             intermedio", docs/00).
         pad_after_ms: Margin after the last word, in milliseconds. 120 by default, from
             the same source and test.
+        sound: Where the original's audio has sound (`sound_map`). None uses the
+            transcript times alone.
+        previous_removed: Whether the word before the segment is cut (a filler or an
+            extra cut). Then, if that word's time runs into this segment's first sound
+            (`SoundMap.spilled_start`), the segment starts at that sound.
 
     Returns:
         A cut in milliseconds of the original video.
@@ -460,19 +521,58 @@ def segment_to_padded_cut(
         Cut(start_ms=2940, end_ms=5620)
     """
     cut = segment_to_cut(segment=segment, words=words)
-
-    start_ms = max(cut.start_ms - pad_before_ms, 0)
-    if segment.from_word > 0:
+    lower_ms = words[segment.from_word - 1].end_ms if segment.from_word > 0 else 0
+    upper_ms = words[segment.to_word + 1].start_ms if segment.to_word < len(words) - 1 else None
+    first_ms, last_ms = cut.start_ms, cut.end_ms
+    spill = None
+    if sound is not None and previous_removed and segment.from_word > 0:
         previous_word = words[segment.from_word - 1]
-        start_ms = max(start_ms, previous_word.end_ms)
+        spill = sound.spilled_start(previous_word.start_ms, previous_word.end_ms, first_ms)
+    if spill is not None:
+        first_ms = spill
+        lower_ms = max(spill - pad_before_ms, 0)
+    elif sound is not None:
+        moved_ms = sound.start_before(first_ms, floor_ms=max(lower_ms, first_ms - SOUND_REACH_MS))
+        # The sound runs on into a removed word: it may be that word's tail, so stay put.
+        if not (previous_removed and moved_ms == lower_ms):
+            first_ms = moved_ms
+    if sound is not None:
+        figure = any(char.isdigit() for char in words[segment.to_word].text)
+        ceiling_ms = last_ms + (NUMBER_REACH_MS if figure else SOUND_REACH_MS)
+        last_ms = sound.end_after(
+            last_ms,
+            ceiling_ms=ceiling_ms if upper_ms is None else min(upper_ms, ceiling_ms),
+            join_ms=NUMBER_JOIN_MS if figure else MAX_QUIET_MS,
+        )
 
-    end_ms = cut.end_ms + pad_after_ms
-
-    if segment.to_word < len(words) - 1:
-        next_word = words[segment.to_word + 1]
-        end_ms = min(end_ms, next_word.start_ms)
+    start_ms = max(first_ms - pad_before_ms, lower_ms, 0)
+    end_ms = last_ms + pad_after_ms
+    if upper_ms is not None:
+        end_ms = min(end_ms, upper_ms)
 
     return Cut(start_ms=start_ms, end_ms=end_ms)
+
+
+def sentence_pause_after(words: list[Word], word: int) -> bool:
+    """Whether the silence after a word is a long pause at the end of a sentence.
+
+    True when the word ends with `.`, `?`, `!` or `…` (closing quotes allowed) and the
+    next word starts more than `LONG_PAUSE_MS` (1000 ms) later. Such a pause keeps about
+    `SENTENCE_PAUSE_MS` (600 ms) of silence instead of the cut margins (decided by Alex
+    in T2.7: on test clip B, 2271 ms after "40%." became 180 ms and "Why?" came in too
+    fast).
+
+    Args:
+        words: The transcript words, indexed by position.
+        word: Position of the word before the silence.
+
+    Returns:
+        Whether the pause is kept at `SENTENCE_PAUSE_MS`.
+    """
+    if word + 1 >= len(words):
+        return False
+    gap_ms = words[word + 1].start_ms - words[word].end_ms
+    return gap_ms > LONG_PAUSE_MS and SENTENCE_END.search(words[word].text) is not None
 
 
 def frames_to_ms(frames: int, fps: int = 30) -> int:
@@ -657,6 +757,7 @@ def build_timeline_from_segments(
     j_cut_frames: tuple[int, int] = (3, 5),
     keep_pauses_after: tuple[int, ...] = (),
     fps: int = 30,
+    sound: SoundMap | None = None,
 ) -> Timeline:
     """Build the timeline of a clip from several word ranges, in the order they play.
 
@@ -667,6 +768,12 @@ def build_timeline_from_segments(
     audio. The words in `also_remove` (Claude's `extra_cuts`) are dropped like fillers.
     The J cut goes at every join, including the joins between segments.
 
+    Two neighbouring cuts can cross once the sound has stretched their edges (a pause
+    full of breathing, for example). When a cut plays words that come earlier in the
+    original than the next cut's, and it ends after that one starts, both edges move to
+    the midpoint, `(end + start) // 2`, so no audio is heard twice. Found by the reviewer in T2.7:
+    with `pause_max_ms` 400 the test recording repeated 418 and 466 ms (docs/03 §5.1).
+
     Args:
         words: The transcript words, indexed by position.
         segments: The word ranges in play order.
@@ -675,6 +782,11 @@ def build_timeline_from_segments(
         j_cut_frames: `(min, max)` frames of the J cut (`pacing.j_cut_frames`).
         keep_pauses_after: Positions of words whose following silence is kept.
         fps: Frame rate used to turn `j_cut_frames` into milliseconds.
+        sound: Where the original's audio has sound, to move each cut edge to the real
+            start and end of the voice (`segment_to_padded_cut`). None uses the
+            transcript times alone. A pause split off at the end of a sentence that
+            lasted more than 1 s keeps half of `SENTENCE_PAUSE_MS` on each side
+            (`sentence_pause_after`).
 
     Returns:
         The audio cuts and the image cuts of the clip.
@@ -732,7 +844,36 @@ def build_timeline_from_segments(
                 )
             )
 
-    cuts = [segment_to_padded_cut(segment=piece, words=words) for piece in pieces]
+    half_pause_ms = SENTENCE_PAUSE_MS // 2
+    cuts: list[Cut] = []
+    for k, piece in enumerate(pieces):
+        after_pause = k > 0 and pieces[k - 1].to_word + 1 == piece.from_word
+        before_pause = k + 1 < len(pieces) and pieces[k + 1].from_word == piece.to_word + 1
+        cuts.append(
+            segment_to_padded_cut(
+                segment=piece,
+                words=words,
+                pad_before_ms=half_pause_ms
+                if after_pause and sentence_pause_after(words, piece.from_word - 1)
+                else 60,
+                pad_after_ms=half_pause_ms
+                if before_pause and sentence_pause_after(words, piece.to_word)
+                else 120,
+                sound=sound,
+                previous_removed=piece.from_word > 0
+                and not after_pause
+                and (
+                    piece.from_word - 1 in also_remove or words[piece.from_word - 1].is_disfluency
+                ),
+            )
+        )
+
+    for k in range(1, len(cuts)):
+        before, after = cuts[k - 1], cuts[k]
+        if pieces[k - 1].to_word < pieces[k].from_word and before.end_ms > after.start_ms:
+            middle_ms = (before.end_ms + after.start_ms) // 2
+            cuts[k - 1] = Cut(start_ms=before.start_ms, end_ms=middle_ms)
+            cuts[k] = Cut(start_ms=middle_ms, end_ms=after.end_ms)
 
     min_frames, max_frames = j_cut_frames
     j_cut_ms = frames_to_ms(frames=(min_frames + max_frames) // 2, fps=fps)
