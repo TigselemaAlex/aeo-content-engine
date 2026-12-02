@@ -2,7 +2,7 @@
 
 **Proyecto:** Content Engine (AEO.co) · **Fecha:** 13 de noviembre de 2026 · **Autor:** Alex Tigselema
 
-Plan para construir la Fase 0 (prototipo de clips) y la Fase 1 (base de la app y piezas de texto). Está escrito como un tutorial: cada tarea dice qué vas a construir, qué vas a aprender y los pasos en orden. Desde el 25 nov 2026 (T2.2b) Claude escribe el código de cada paso y lo explica, y tú lo orientas y lo apruebas (ver `00`, "Plan de trabajo"); el formato de tutorial sigue sirviendo para entender cada tarea y poder repetirla más adelante sin ayuda.
+Plan para construir la Fase 0 (prototipo de clips) y la Fase 1 (base de la app y piezas de texto). Está escrito como un tutorial: cada tarea dice qué vas a construir, qué vas a aprender y los pasos en orden. Desde el 2 dic 2026 hay dos modos, que eliges por tarea o por paso: escribes tú el código con la guía de Claude, o Claude lo escribe, lo explica y tú lo apruebas (ver `00`, "Modos de trabajo"); el formato de tutorial sigue sirviendo para entender cada tarea y poder repetirla más adelante sin ayuda.
 
 Está cargado en ClickUp (13 nov 2026): cada **sprint** es una lista, cada **tarea** es una tarea y cada **paso** es una subtarea. Las comprobaciones (✔) de cada paso están solo aquí.
 
