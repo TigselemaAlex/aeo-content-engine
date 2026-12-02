@@ -1,0 +1,11 @@
+# Supabase
+.branches
+.temp
+# Queries saved from the Studio SQL Editor: personal scratch work, never schema
+# changes (those always go through a migration).
+snippets/
+
+# dotenvx
+.env.keys
+.env.local
+.env.*.local

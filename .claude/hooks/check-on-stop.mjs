@@ -78,13 +78,17 @@ const CHECK_TIMEOUT_MS = 120_000;
  *
  * Same checks and order as the `worker` job of `.github/workflows/ci.yml`: Ruff lint and
  * docstrings, Ruff format, Pyright, import-linter and pytest (unit tests and doctests).
- * Differences from the CI, all about how the output looks or how it starts: Ruff prints
+ * One difference in what is checked: Ruff ignores `D1` (missing docstrings). Since 2 Dec
+ * 2026 the developer may write the code and the `documentador` agent adds the docstrings when
+ * the task closes, so a missing one would block every turn until then; `pnpm lint` and the CI
+ * still require them (`docs/00`, "Modos de trabajo"). A badly written docstring still fails.
+ * The other differences are about how the output looks or how it starts: Ruff prints
  * `concise` instead of `github`, Pyright and pytest start with `python -m` because Windows
  * may block uv's `.exe` launchers (`worker/README.md`), and pytest runs with `-q -x
  * --no-header` to stop at the first failing test and keep the output short.
  */
 const CHECKS = [
-  ['Ruff', ['run', 'ruff', 'check', '--output-format=concise']],
+  ['Ruff', ['run', 'ruff', 'check', '--output-format=concise', '--extend-ignore=D1']],
   ['Ruff format', ['run', 'ruff', 'format', '--check']],
   ['Pyright', ['run', 'python', '-m', 'pyright']],
   ['import-linter', ['run', 'lint-imports']],

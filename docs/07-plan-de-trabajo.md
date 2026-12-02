@@ -2,7 +2,7 @@
 
 **Proyecto:** Content Engine (AEO.co) · **Fecha:** 13 de noviembre de 2026 · **Autor:** Alex Tigselema
 
-Plan para construir la Fase 0 (prototipo de clips) y la Fase 1 (base de la app y piezas de texto). Está escrito como un tutorial: cada tarea dice qué vas a construir, qué vas a aprender y los pasos en orden. Desde el 25 nov 2026 (T2.2b) Claude escribe el código de cada paso y lo explica, y tú lo orientas y lo apruebas (ver `00`, "Plan de trabajo"); el formato de tutorial sigue sirviendo para entender cada tarea y poder repetirla más adelante sin ayuda.
+Plan para construir la Fase 0 (prototipo de clips) y la Fase 1 (base de la app y piezas de texto). Está escrito como un tutorial: cada tarea dice qué vas a construir, qué vas a aprender y los pasos en orden. Desde el 2 dic 2026 hay dos modos, que eliges por tarea o por paso: escribes tú el código con la guía de Claude, o Claude lo escribe, lo explica y tú lo apruebas (ver `00`, "Modos de trabajo"); el formato de tutorial sigue sirviendo para entender cada tarea y poder repetirla más adelante sin ayuda.
 
 Está cargado en ClickUp (13 nov 2026): cada **sprint** es una lista, cada **tarea** es una tarea y cada **paso** es una subtarea. Las comprobaciones (✔) de cada paso están solo aquí.
 
@@ -324,7 +324,7 @@ La Fase 1 queda en 4 sprints (8 semanas) en lugar de las 4 a 5 semanas del resum
 ### T3.1 · Supabase en tu computadora
 `base-de-datos` · `preparacion` · ~4 h
 
-1. `supabase init` y `supabase start`. ✔ Se abre el panel local (Studio) en el navegador.
+1. `supabase init` y `supabase start`; en `supabase/config.toml`, apagar Storage, Edge Functions y Analytics y desactivar el registro (`00`, fila "Supabase en local"). ✔ Se abre el panel local (Studio) en el navegador.
 2. Recorrer el panel: tablas, autenticación, editor de SQL.
 3. Crear tu primera migración con una tabla de prueba y aplicarla con `supabase db reset`. ✔ La tabla aparece en el panel.
 4. Borrar esa migración de prueba.
@@ -380,7 +380,7 @@ La Fase 1 queda en 4 sprints (8 semanas) en lugar de las 4 a 5 semanas del resum
 **Qué vas a aprender:** App Router, Server Components, el cliente de Supabase en servidor y navegador, y shadcn/ui.
 
 1. Crear `apps/web` con Next.js, TypeScript estricto y Tailwind. Instalar shadcn/ui.
-2. Configurar el cliente de Supabase para servidor, navegador y middleware (el código que revisa la sesión en cada página).
+2. Configurar el cliente de Supabase para servidor, navegador y middleware (el código que revisa la sesión en cada página). Antes, decidir qué par de claves se usa: la CLI entrega `PUBLISHABLE_KEY`/`SECRET_KEY` y también `ANON_KEY`/`SERVICE_ROLE_KEY` (`00`, "Pendientes de decidir").
 3. Página de login con el formulario de shadcn. ✔ Entras con el usuario del seed.
 4. Layout con menú según el rol (el admin ve "Admin", el operador no).
 5. Generar los tipos de la base: `supabase gen types`. ✔ El editor autocompleta los nombres de las tablas.
