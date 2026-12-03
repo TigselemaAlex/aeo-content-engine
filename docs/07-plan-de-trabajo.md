@@ -352,14 +352,15 @@ La Fase 1 queda en 4 sprints (8 semanas) en lugar de las 4 a 5 semanas del resum
 **Qué vas a construir:** las reglas que deciden qué ve cada usuario, y pruebas que lo confirman.
 **Qué vas a aprender:** cómo funcionan los permisos por fila y cómo probarlos con pgTAP (pruebas escritas en SQL).
 
-1. Funciones auxiliares `app.my_role()`, `app.is_admin()`, `app.is_assigned()`.
-2. Activar los permisos por fila en todas las tablas y escribir las políticas de lectura.
-3. Instalar pgTAP y escribir la primera prueba: "un operador ve solo sus clientes". ✔ `supabase test db` pasa.
+1. Funciones auxiliares `app.my_role()`, `app.is_admin()`, `app.is_assigned()`. *Resuelto: esquema `app` y `search_path = ''` (`02` §5.2).*
+2. Activar los permisos por fila en todas las tablas y escribir las políticas de lectura. *Resuelto: además, `anon` sin permisos de tabla, `authenticated` solo `select`, y tablas, funciones y secuencias nuevas cerradas por defecto (`00`, fila "Permisos por fila").*
+3. Instalar pgTAP y escribir la primera prueba: "un operador ve solo sus clientes". ✔ `supabase test db` pasa. *Resuelto: pgTAP no lleva migración; cada prueba crea la extensión dentro de su transacción.*
 4. Pruebas para el revisor de video y el admin.
-5. Prueba de que nadie puede escribir directo en las tablas.
+5. Prueba de que nadie puede escribir directo en las tablas. *Resuelto: también 7 comprobaciones estructurales sobre todo `public` (RLS, políticas, permisos de tablas, funciones y secuencias, vistas con `security_invoker`).*
 6. Pruebas pgTAP de lo que la base garantiza desde la T3.2: `update`, `delete` y `truncate` fallan en las dos tablas de versiones; un cliente no acepta como vigente la versión de otro; `status`/`archived_at` coherentes; un ejemplo es del historial o externo, nunca vacío ni los dos.
+7. *Agregado (decidido por Alex el 2 dic 2026):* `pnpm test:db` y el trabajo `db` del CI, obligatorio en `protect-main` (`06` §10–11).
 
-**Terminaste cuando:** todas las pruebas de permisos y de integridad pasan.
+**Terminaste cuando:** todas las pruebas de permisos y de integridad pasan. *Cumplido el 2 dic 2026: 127 pruebas pgTAP (40 de lectura, 71 de escrituras directas, 16 de integridad).*
 
 ### T3.4 · Funciones para guardar clientes y perfiles
 `base-de-datos` · ~8 h
@@ -369,7 +370,7 @@ La Fase 1 queda en 4 sprints (8 semanas) en lugar de las 4 a 5 semanas del resum
 2. `save_profile_version`: crea la versión `n+1` y mueve la versión vigente. ✔ Prueba: dos guardados dejan versiones 1 y 2.
 3. `save_baseline_version`.
 4. `set_assignment`: rechaza usuarios `admin` (solo `operator` o `video_reviewer`).
-5. Pruebas pgTAP de cada función.
+5. Pruebas pgTAP de cada función. Cada una es `security definer` con `set search_path = ''` y nombres completos (`02` §5.3); `anon` no puede llamarlas, y la prueba estructural de `no_direct_writes` ya lo comprueba.
 
 **Terminaste cuando:** las funciones y sus pruebas pasan.
 
@@ -382,7 +383,7 @@ La Fase 1 queda en 4 sprints (8 semanas) en lugar de las 4 a 5 semanas del resum
 
 1. Crear `apps/web` con Next.js, TypeScript estricto y Tailwind. Instalar shadcn/ui.
 2. Configurar el cliente de Supabase para servidor, navegador y middleware (el código que revisa la sesión en cada página). Antes, decidir qué par de claves se usa: la CLI entrega `PUBLISHABLE_KEY`/`SECRET_KEY` y también `ANON_KEY`/`SERVICE_ROLE_KEY` (`00`, "Pendientes de decidir").
-3. Página de login con el formulario de shadcn. ✔ Entras con el usuario del seed.
+3. Página de login con el formulario de shadcn. ✔ Entras con el usuario del seed. Un usuario desactivado o sin perfil no lee ni su propio perfil (`02` §5.1): el login trata "perfil no encontrado" como acceso denegado.
 4. Layout con menú según el rol (el admin ve "Admin", el operador no).
 5. Generar los tipos de la base: `supabase gen types`. ✔ El editor autocompleta los nombres de las tablas.
 6. Configurar ESLint, Prettier y dependency-cruiser con las reglas de §4.2.
@@ -488,7 +489,7 @@ La Fase 1 queda en 4 sprints (8 semanas) en lugar de las 4 a 5 semanas del resum
 `base-de-datos` · ~6 h
 **Lee antes:** `02-modelo-de-datos.md` §4.4.
 
-1. Migración: `pieces`, `piece_versions`, `corrections`, con permisos por fila y pruebas. En la misma migración, la clave foránea `profile_examples.piece_version_id → piece_versions`: la T3.2 creó la columna sin ella porque `piece_versions` todavía no existía (decidido por Alex, 2 dic 2026).
+1. Migración: `pieces`, `piece_versions`, `corrections`, con permisos por fila y pruebas. En la misma migración, la clave foránea `profile_examples.piece_version_id → piece_versions`: la T3.2 creó la columna sin ella porque `piece_versions` todavía no existía (decidido por Alex, 2 dic 2026). Con esa clave, el ejemplo "del historial" de `supabase/tests/integrity.test.sql` (hoy con un `gen_random_uuid()`) tiene que apuntar a una versión real. En `pieces` y `corrections`, las políticas usan `client_id in (select app.my_client_ids())` en vez de `app.is_assigned(client_id)` por fila (`02` §5.2).
 2. Funciones `start_review`, `approve_piece`, `add_comment`, `save_manual_edit`.
 3. Activar Realtime en `pieces` y `piece_versions`.
 

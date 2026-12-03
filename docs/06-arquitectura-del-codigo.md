@@ -297,7 +297,7 @@ Los archivos generados se guardan en el repo. CI los vuelve a generar y falla si
 | Pasos del worker | pytest + adaptadores falsos | Cada handler con respuestas grabadas de Claude y AssemblyAI | `worker/tests/unit` |
 | Cola y repositorios | pytest + Supabase local | Toma sin duplicados, leases, dependencias, tope de costo | `worker/tests/integration` |
 | Render | pytest + FFmpeg real | Video sintético de FFmpeg (`testsrc2`, sin la grabación de prueba) → `ffprobe` y cada fotograma contra su ventana (resolución, duración, loudness). Todo filtro nuevo de FFmpeg lleva su prueba aquí; el CI usa FFmpeg 9.0.2 fijo (sha256) y ahí la prueba falla en vez de saltarse si falta (T2.3). Cada prueba se comprueba quitando la pieza que protege, que debe hacerla fallar; el video o audio sintético tiene que provocar el caso que esa pieza resuelve y parecerse al material real en lo que importa (T2.5, 30 nov 2026: con clics de 2 kHz, sin picos entre muestras, quitar el sobremuestreo del limitador no fallaba; con clics de 5 ms que cargaban el volumen, el clip quedó en −17,7 LUFS) | `worker/tests/integration` |
-| SQL, RLS y `rpc` | pgTAP | Cada rol ve solo lo suyo; transiciones válidas e inválidas | `supabase/tests` |
+| SQL, RLS y `rpc` | pgTAP | Cada rol ve solo lo suyo; transiciones válidas e inválidas. Desde la T3.3: `rls_read` (qué lee cada rol, con un segundo cliente sin asignar y un usuario desactivado), `no_direct_writes` (7 comprobaciones estructurales sobre todo `public`, medidas con `has_*_privilege` para ver también lo heredado de `PUBLIC`, y cada escritura rechazada como admin y `anon`) e `integrity` (lo que la base garantiza, como dueño). Cada prueba fija el código y el mensaje del error, para que un rechazo por otro motivo falle. pgTAP no lleva migración: cada archivo crea la extensión dentro de su transacción, que se deshace. Las pruebas cuentan filas del seed: corren sobre la base recién reseteada (`supabase db reset` antes si se tocaron datos en Studio). Para comprobar a mano como un usuario (`set local role authenticated` y `set local request.jwt.claims`), todo va entre `begin` y `rollback`: fuera de una transacción esos ajustes no duran y la consulta devuelve vacío sin error (2 dic 2026, T3.3) | `supabase/tests` |
 | Dominio de la web | Vitest | Reglas puras (vista previa del spec combinado, diferencias entre versiones) | junto al módulo |
 | Componentes | Vitest + Testing Library | Solo los de lógica no trivial (tarjeta de pieza, editor de subtítulos) | junto al módulo |
 | Extremo a extremo | Playwright | Login, subir un video corto, revisar, aprobar, enviar | `apps/web/e2e` |
@@ -321,7 +321,7 @@ Los archivos generados se guardan en el repo. CI los vuelve a generar y falla si
 | Idioma del código | Todo en inglés: nombres, comentarios, archivos de configuración (`.gitignore`, `.env.example`), mensajes de commit y de log. Los documentos de `docs/` siguen en español |
 | Docstrings | Todo módulo, clase y función lleva docstring en inglés: qué hace, argumentos, qué devuelve, errores que lanza y un ejemplo con números si hay una fórmula. Estilo Google en Python y TSDoc en TypeScript (§9.1). Los escribe el agente `documentador`; Ruff (reglas `D`) los exige en el worker |
 | Git | Rama `main` protegida; ramas `feat/…`, `fix/…`; Conventional Commits; PR con CI en verde |
-| Migraciones | Una por cambio, nunca se edita una ya aplicada; cada cambio de RLS o `rpc` con su prueba pgTAP |
+| Migraciones | Una por cambio, nunca se edita una ya aplicada; cada cambio de RLS o `rpc` con su prueba pgTAP. Tablas, funciones y secuencias nacen cerradas para el navegador (`02` §5.2), así que **toda tabla nueva** da `grant select … to authenticated`, activa RLS y escribe sus políticas de lectura; **toda función nueva de `app`** da `grant execute … to authenticated`; toda función con `security definer` lleva `set search_path = ''` y nombres completos; **toda vista** de `public` usa `security_invoker = true`. Si falta algo, falla `supabase/tests/no_direct_writes.test.sql` |
 
 ### 9.1 Docstrings
 
@@ -404,7 +404,7 @@ Scripts en el `package.json` de la raíz:
 | `pnpm dev:worker` | `docker compose up worker-io worker-cpu worker-maintenance` |
 | `pnpm gen` | Tipos de Supabase + exportar esquemas + tipos TS y zod |
 | `pnpm test` | Vitest + pytest unitarios (hoy solo `test:worker`: pytest con doctests) |
-| `pnpm test:db` | pgTAP + pruebas de integración del worker |
+| `pnpm test:db` | pgTAP + pruebas de integración del worker (hoy solo pgTAP: `supabase test db`, con la pila local encendida y la base recién reseteada) |
 | `pnpm lint` | ESLint, Prettier, dependency-cruiser, Ruff, Pyright, import-linter (hoy solo `lint:worker`: Ruff lint y formato, Pyright e import-linter) |
 
 ## 11. CI (GitHub Actions)
@@ -413,7 +413,7 @@ Scripts en el `package.json` de la raíz:
 | --- | --- |
 | `web` | instalar → `lint` → `tsc` → Vitest → dependency-cruiser |
 | `worker` | `uv sync --locked` → Ruff (lint y formato) → Pyright → import-linter → pytest unitario y doctests. Existe desde el 25 nov 2026 (`.github/workflows/ci.yml`) y es comprobación obligatoria de la regla `protect-main`: un PR en rojo no se puede fusionar |
-| `db` | `supabase start` → migraciones → pgTAP → pytest de integración |
+| `db` | `supabase start` → migraciones → pgTAP → pytest de integración. Existe desde el 2 dic 2026 (T3.3), hoy sin pytest de integración: CLI 3.1.0 fija (`supabase/setup-cli`), `supabase start` sin Realtime, Storage, imgproxy, Mailpit, postgres-meta, Studio, Edge Functions, Analytics ni el pooler (Auth queda: crea las tablas `auth.*` que llena el seed) y `supabase test db`. Comprobación obligatoria de `protect-main` |
 | `contracts` | `pnpm gen` → falla si hay archivos generados distintos |
 | `e2e` (nocturno) | Playwright contra el entorno local completo |
 
@@ -441,6 +441,6 @@ No hace falta tocar el orquestador, la cola ni la pantalla de revisión.
 ## 13. Cómo agregar un módulo nuevo
 
 1. Carpeta en `apps/web/src/modules/<nombre>` y/o `worker/src/content_engine/modules/<nombre>`, con `index.ts` / `api.py`.
-2. Sus tablas en una migración nueva, con RLS y pruebas pgTAP.
+2. Sus tablas en una migración nueva, con su `grant select`, RLS, políticas de lectura y pruebas pgTAP (§9, fila "Migraciones").
 3. Agregarlo a los contratos de import-linter y dependency-cruiser.
 4. Si otro módulo necesita sus datos, lo pide por su API pública, nunca leyendo sus tablas.
