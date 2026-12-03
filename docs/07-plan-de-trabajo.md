@@ -366,13 +366,14 @@ La Fase 1 queda en 4 sprints (8 semanas) en lugar de las 4 a 5 semanas del resum
 `base-de-datos` · ~8 h
 **Lee antes:** `02-modelo-de-datos.md` §5.3.
 
-1. `upsert_client` y `archive_client` (solo admin). ✔ Prueba: un operador recibe error.
-2. `save_profile_version`: crea la versión `n+1` y mueve la versión vigente. ✔ Prueba: dos guardados dejan versiones 1 y 2.
-3. `save_baseline_version`.
-4. `set_assignment`: rechaza usuarios `admin` (solo `operator` o `video_reviewer`).
-5. Pruebas pgTAP de cada función. Cada una es `security definer` con `set search_path = ''` y nombres completos (`02` §5.3); `anon` no puede llamarlas, y la prueba estructural de `no_direct_writes` ya lo comprueba.
+1. `upsert_client`, `archive_client` y `restore_client` (solo admin). ✔ Prueba: un operador recibe error; archivar dos veces da `55000`.
+2. `save_profile_version` y `rollback_profile_version`: crean la versión `n+1` y mueven la versión vigente, con una auxiliar compartida que bloquea la fila del cliente. ✔ Prueba: dos guardados dejan versiones 1 y 2; un segundo guardado simultáneo espera al primero (medido: 2,2 s).
+3. `save_baseline_version`: bloquea `app_settings` y deja la versión vigente.
+4. `set_assignment`: idempotente; al asignar rechaza usuarios `admin` (solo `operator` o `video_reviewer`), cuentas desactivadas y clientes archivados.
+5. Pruebas pgTAP de cada función. Cada una es `security definer` con `set search_path = ''` y nombres completos (`02` §5.3); `anon` no puede llamarlas, y `no_direct_writes` comprueba que toda `security definer` de `public` o `app` tenga `search_path` vacío, que las de `public` validen el rol y que las de `app` no escriban.
+6. *Agregado el 3 dic 2026:* migración `clients_piece_mix_object` con el check `clients_piece_mix_check` (`piece_mix` nulo u objeto JSON).
 
-**Terminaste cuando:** las funciones y sus pruebas pasan.
+**Terminaste cuando:** las funciones y sus pruebas pasan. *Cumplido el 3 dic 2026: 209 pruebas pgTAP en 7 archivos (22 de `client_rpc`, 25 de `profile_version_rpc`, 12 de `baseline_version_rpc`, 20 de `assignment_rpc`; `no_direct_writes` pasa de 71 a 74).*
 
 ### T3.5 · Proyecto web y login
 `web` · ~10 h
@@ -394,8 +395,8 @@ La Fase 1 queda en 4 sprints (8 semanas) en lugar de las 4 a 5 semanas del resum
 `web` · ~10 h
 
 1. Página de usuarios (admin): lista y formulario para crear cuenta, usando una Server Action con la clave de servicio. ✔ Creas un operador nuevo y puede entrar.
-2. Página de clientes: lista (filtrada por permisos) y formulario para crear o editar.
-3. Asignar operadores y revisores a un cliente.
+2. Página de clientes: lista (filtrada por permisos) y formulario para crear o editar (`upsert_client`) y archivar o restaurar (`archive_client`, `restore_client`). Cada código de error de la `rpc` (`02` §5.3) se muestra como un mensaje legible.
+3. Asignar operadores y revisores a un cliente (`set_assignment`).
 4. Ver que el operador solo ve sus clientes asignados. ✔ Pruébalo con dos navegadores.
 
 ### T3.7 · Perfil y Edit Spec del cliente
@@ -406,9 +407,9 @@ La Fase 1 queda en 4 sprints (8 semanas) en lugar de las 4 a 5 semanas del resum
 
 1. Exportar los modelos Pydantic del spec a JSON Schema y generar los tipos de TypeScript y los esquemas zod (`pnpm gen`). ✔ Una prueba valida contra el esquema el `spec` de las reglas base v1 de `supabase/seed.sql` (escrito en la T3.2 sin esquema; por ejemplo, `export.video_codec` va como `"h264"` y `03` §2.3 escribe "H.264").
 2. Formulario de la voz (negocio, tono, palabras prohibidas, CTAs, glosario, autor).
-3. Formulario del Edit Spec por áreas, con estado confirmado o por confirmar en cada una. Empezar por las áreas que usa la Fase 1 (tono, CTAs, prohibido) y dejar el resto como JSON editable.
+3. Formulario del Edit Spec por áreas, con estado confirmado o por confirmar en cada una. Empezar por las áreas que usa la Fase 1 (tono, CTAs, prohibido) y dejar el resto como JSON editable. Antes de llamar a `save_profile_version`, la app valida el Edit Spec con los esquemas de `pnpm gen`: la base solo comprueba que sea un objeto JSON.
 4. Cargar el Edit Spec de Guidepost a mano desde `materials/`.
-5. Historial de versiones con "ver cambios" y "volver a esta versión".
+5. Historial de versiones con "ver cambios" y "volver a esta versión" (`rollback_profile_version`: la base copia el contenido, la app solo envía el id y la nota).
 
 **Terminaste cuando:** el Edit Spec de Guidepost está cargado y tiene al menos 2 versiones.
 

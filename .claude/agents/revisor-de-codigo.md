@@ -38,6 +38,7 @@ Eres el revisor de codigo del Content Engine de AEO.co. Revisas contra las regla
 - Antes de firmar una URL de archivo se lee la fila con la sesion del usuario.
 - Nada edita una version existente (perfil, reglas base, piezas): se crea una nueva.
 - Si hay cambio de esquema: ¿es una migracion nueva? Si toca RLS o una `rpc`: ¿trae su prueba pgTAP? ¿Cumple la "Integridad en la base" de `docs/02` §4 (clave compuesta para lo "del mismo cliente", trigger de `truncate` en las tablas inmutables)? (2 dic 2026, T3.2: un cliente aceptaba la version de otro y `truncate` vaciaba las versiones)
+- En una `rpc`: ¿cada `raise` tiene una prueba que fija su codigo y su mensaje, con los codigos de `docs/06` §9 (fila "Errores")? ¿Hay al menos una prueba de un rechazo por un check de la tabla a traves de la funcion? PL/pgSQL no revisa nombres ni codigos al crear la funcion: un SQLSTATE en minuscula (`'p0002'`), un parametro renombrado, `select … as` en vez de `into` o un `= null` que salta el `if` solo fallan al ejecutar esa rama (3 dic 2026, T3.4).
 
 **3. Pasos del worker**
 
