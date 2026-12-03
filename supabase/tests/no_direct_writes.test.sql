@@ -11,7 +11,7 @@ begin;
 
 create extension if not exists pgtap with schema extensions;
 
-select plan(71);
+select plan(74);
 
 -- Every table in public has row level security on.
 select is_empty(
@@ -56,6 +56,38 @@ select is_empty(
       where p.pronamespace in ('public'::regnamespace, 'app'::regnamespace)
         and has_function_privilege('anon', p.oid, 'EXECUTE')$$,
     'anon cannot execute any function in public or app'
+);
+
+-- A function that runs with the owner's privileges finds tables only by their
+-- full name: with an empty search_path, a table with the same name in another
+-- schema can never be used in its place.
+select is_empty(
+    $$select p.oid::regprocedure::text from pg_proc p
+      where p.pronamespace in ('public'::regnamespace, 'app'::regnamespace)
+        and p.prosecdef
+        and not coalesce('search_path=""' = any (p.proconfig), false)$$,
+    'every security definer function in public or app has an empty search_path'
+);
+
+-- A write function runs as the owner, so the role check is its only barrier:
+-- each one in public asks who is calling before anything else.
+select is_empty(
+    $$select p.oid::regprocedure::text from pg_proc p
+      where p.pronamespace = 'public'::regnamespace
+        and p.prosecdef
+        and p.prosrc !~ 'app\.(is_admin|my_role|is_assigned)\('$$,
+    'every security definer function in public checks the caller role'
+);
+
+-- In app, running as the owner is only for helpers that read (the permission
+-- checks). A helper that writes runs with the privileges of whoever calls it,
+-- so it can never write more than the function that uses it.
+select is_empty(
+    $$select p.oid::regprocedure::text from pg_proc p
+      where p.pronamespace = 'app'::regnamespace
+        and p.prosecdef
+        and p.provolatile = 'v'$$,
+    'security definer functions in app only read'
 );
 
 -- Nothing in the browser inserts rows, so no sequence is usable from it.

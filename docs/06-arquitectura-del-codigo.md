@@ -313,7 +313,7 @@ Los archivos generados se guardan en el repo. CI los vuelve a generar y falla si
 | --- | --- |
 | Nombres | TypeScript: `camelCase`, componentes `PascalCase`, archivos `kebab-case.ts`. Python: `snake_case`. SQL: `snake_case`; funciones `rpc` como verbo + objeto (`approve_piece`) |
 | Pasos | `modulo.accion` o `tipo.accion` (`clip.compose`), igual en código y en `job_steps.step_type` |
-| Errores | Worker: `RetryableError`, `PermanentError`, `BudgetExceeded`, `NeedsConfirmation` (`04-worker.md` §6.1). Web: las Server Actions devuelven `{ ok, data }` o `{ ok: false, error }` con un mensaje legible, nunca lanzan al cliente |
+| Errores | Worker: `RetryableError`, `PermanentError`, `BudgetExceeded`, `NeedsConfirmation` (`04-worker.md` §6.1). Web: las Server Actions devuelven `{ ok, data }` o `{ ok: false, error }` con un mensaje legible, nunca lanzan al cliente. Base de datos: las `rpc` usan `42501` sin permiso, `P0002` no existe, `55000` el estado no lo permite y `22023` argumento inválido; `23514` y `23502` (checks y columnas obligatorias de la tabla) cuentan también como argumento inválido. Las Server Actions traducen el código a `{ ok: false, error }` (`02` §5.3) |
 | Logs | JSON con `job_id`, `piece_id`, `step_id`. Nunca claves ni contenido de clientes completo |
 | Configuración | Solo por variables de entorno; `.env.example` en la raíz con todas, documentadas. Un único `.env` en la raíz: el worker lo lee como `../.env` con pydantic-settings (un `worker/.env` opcional lo sobrescribe) y se detiene con un mensaje claro si falta una clave |
 | Fechas | `timestamptz` en UTC en la base; se muestran en la zona del usuario |
@@ -321,7 +321,7 @@ Los archivos generados se guardan en el repo. CI los vuelve a generar y falla si
 | Idioma del código | Todo en inglés: nombres, comentarios, archivos de configuración (`.gitignore`, `.env.example`), mensajes de commit y de log. Los documentos de `docs/` siguen en español |
 | Docstrings | Todo módulo, clase y función lleva docstring en inglés: qué hace, argumentos, qué devuelve, errores que lanza y un ejemplo con números si hay una fórmula. Estilo Google en Python y TSDoc en TypeScript (§9.1). Los escribe el agente `documentador`; Ruff (reglas `D`) los exige en el worker |
 | Git | Rama `main` protegida; ramas `feat/…`, `fix/…`; Conventional Commits; PR con CI en verde |
-| Migraciones | Una por cambio, nunca se edita una ya aplicada; cada cambio de RLS o `rpc` con su prueba pgTAP. Tablas, funciones y secuencias nacen cerradas para el navegador (`02` §5.2), así que **toda tabla nueva** da `grant select … to authenticated`, activa RLS y escribe sus políticas de lectura; **toda función nueva de `app`** da `grant execute … to authenticated`; toda función con `security definer` lleva `set search_path = ''` y nombres completos; **toda vista** de `public` usa `security_invoker = true`. Si falta algo, falla `supabase/tests/no_direct_writes.test.sql` |
+| Migraciones | Una por cambio, nunca se edita una ya aplicada; cada cambio de RLS o `rpc` con su prueba pgTAP. Tablas, funciones y secuencias nacen cerradas para el navegador (`02` §5.2), así que **toda tabla nueva** da `grant select … to authenticated`, activa RLS y escribe sus políticas de lectura; **toda función nueva de `app` que usen las políticas** da `grant execute … to authenticated`; las auxiliares de una `rpc` (como `app.insert_profile_version`) **no** reciben `grant` y **no** son `security definer`, así corren con los permisos de la `rpc` que las llama; en `app` solo puede ser `security definer` una función que no escribe; toda función con `security definer` lleva `set search_path = ''` y nombres completos, y en `public` valida el rol con `app.is_admin`, `app.my_role` o `app.is_assigned`; **toda vista** de `public` usa `security_invoker = true`. Si falta algo, falla `supabase/tests/no_direct_writes.test.sql` |
 
 ### 9.1 Docstrings
 
@@ -441,6 +441,6 @@ No hace falta tocar el orquestador, la cola ni la pantalla de revisión.
 ## 13. Cómo agregar un módulo nuevo
 
 1. Carpeta en `apps/web/src/modules/<nombre>` y/o `worker/src/content_engine/modules/<nombre>`, con `index.ts` / `api.py`.
-2. Sus tablas en una migración nueva, con su `grant select`, RLS, políticas de lectura y pruebas pgTAP (§9, fila "Migraciones").
+2. Sus tablas y sus `rpc` de escritura en migraciones nuevas: cada tabla con su `grant select`, RLS y políticas de lectura; cada `rpc` `security definer` con `search_path` vacío, el rol validado con `app.is_admin`, `app.my_role` o `app.is_assigned` y los códigos de error de §9 (fila "Errores"); todo con sus pruebas pgTAP (§9, fila "Migraciones").
 3. Agregarlo a los contratos de import-linter y dependency-cruiser.
 4. Si otro módulo necesita sus datos, lo pide por su API pública, nunca leyendo sus tablas.

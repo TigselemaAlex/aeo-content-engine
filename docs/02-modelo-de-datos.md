@@ -16,7 +16,7 @@ Define las tablas de Supabase (Postgres), sus relaciones, el versionado, los per
 | Edición manual de texto | Cuenta como corrección: se guarda en la memoria de correcciones y la pieza no cuenta como "aprobada sin cambios" | Respuesta del 12 nov |
 | Ejemplos aprobados del perfil | Los marca el admin desde el historial; también puede subir ejemplos externos | Respuesta del 12 nov |
 | Perfil y Edit Spec | Se versionan juntos como un solo documento: cada cambio crea una versión nueva e inmutable. Cada trabajo congela la versión que usó | Requerimiento ("editable y versionado") + principio 7 de la arquitectura |
-| Contenido del Edit Spec | JSON validado con `schemas/edit_spec.json`, no una columna por campo. Estructura en `03-edicion-de-clips.md` §2 | Las 15 áreas de la plantilla de la agencia mezclan valores exactos, reglas en texto y campos por confirmar |
+| Contenido del Edit Spec | JSON validado por la app con `schemas/edit_spec.json` (la base solo exige un objeto JSON), no una columna por campo. Estructura en `03-edicion-de-clips.md` §2 | Las 15 áreas de la plantilla de la agencia mezclan valores exactos, reglas en texto y campos por confirmar |
 | Reglas base + cliente | Las reglas base de la agencia son globales y versionadas (`baseline_spec_versions`); el Edit Spec del cliente las sobrescribe. Cada trabajo congela el spec efectivo | Proceso actual de la agencia (`ref_client-video-editing-rules.md`) |
 | Origen de las correcciones | Cada corrección indica si es del cliente (con sus palabras) o interna | Respuesta del 12 nov; métrica de comentarios repetidos del cliente |
 | Escrituras desde la app | El navegador solo **lee** (RLS + Realtime). Toda escritura pasa por funciones de Postgres (`rpc`) que validan rol, asignación y estado | Principio "el navegador nunca escribe estados" de la arquitectura |
@@ -133,7 +133,7 @@ La migración inserta la fila única con los valores por defecto, para que exist
 | `output_language` | text | `en-US` por defecto ("idioma del perfil del cliente") |
 | `post_platforms` | text[] | solo `linkedin`, `facebook`, `x` (check); `{}` por defecto ("según el cliente") |
 | `blog_platform` | text, null | solo `shopify` o `wordpress` (check; formato del HTML del blog) |
-| `piece_mix` | jsonb, null | mix propio; `null` = el de `app_settings` |
+| `piece_mix` | jsonb, null | mix propio, un objeto JSON si no es `null` (check `clients_piece_mix_check`); `null` = el de `app_settings`. Las claves y cantidades no se validan en la base |
 | `cost_cap_per_video_usd` | numeric(10,2), null | tope propio, mayor que 0 (check); `null` = el de `app_settings` |
 | `video_review_enabled` | boolean | etapa del revisor de video (RF-15); `false` por defecto |
 | `broll_enabled` | boolean | P1; `false` por defecto |
@@ -147,7 +147,7 @@ La migración inserta la fila única con los valores por defecto, para que exist
 | `client_id` | uuid → clients | |
 | `version` | int | único por cliente, empieza en 1 |
 | `voice` | jsonb | ver estructura abajo |
-| `edit_spec` | jsonb | áreas que sobrescriben las reglas base (`03-edicion-de-clips.md` §2.2), validado con `schemas/edit_spec.json` |
+| `edit_spec` | jsonb | áreas que sobrescriben las reglas base (`03-edicion-de-clips.md` §2.2). La app lo valida con `schemas/edit_spec.json` antes de llamar a la `rpc`; la base solo exige que sea un objeto JSON |
 | `change_note` | text | qué cambió y por qué |
 | `source` | text | `form`, `import`, `rule`, `rollback` |
 | `source_import_id` | uuid, null | si vino de un import (RF-03) |
@@ -159,7 +159,8 @@ Reglas:
 - **La versión vigente es del mismo cliente:** `clients (id, current_profile_version_id)` es una clave foránea compuesta hacia `client_profile_versions (client_id, id)`, con `unique (client_id, id)` en la tabla de versiones. Un cliente no puede apuntar a la versión de otro, venga de donde venga la escritura (T3.2, hallazgo del revisor).
 - `source_import_id` y `source_rule_id` reciben su clave foránea cuando existan `edit_spec_imports` y `rule_proposals` (Fase 3).
 - `clients`: `status = 'archived'` exige `archived_at`, y un cliente activo no lo tiene (check).
-- **Volver atrás** crea una versión nueva copiando una anterior (`source = 'rollback'`), así el historial nunca se pierde.
+- **Volver atrás** crea una versión nueva copiando una anterior (`source = 'rollback'`), así el historial nunca se pierde. Lo hace `rollback_profile_version` (§5.3), que rechaza (`55000`) una versión con la misma voz y Edit Spec que la vigente. Guardar o volver atrás en un cliente archivado también da `55000` (T3.4).
+- `clients.piece_mix` es `null` o un objeto JSON (check `clients_piece_mix_check`, T3.4); sus claves y cantidades no se validan en la base.
 - "Ver qué cambió" se calcula comparando dos versiones en la app.
 
 Estructura de `voice` (bloque 1 del requerimiento):
@@ -484,6 +485,8 @@ $$;
 
 (Migración `rls_helpers`, T3.3.) La API solo expone `public`, así que nadie llama a `app.*` desde el navegador: solo las políticas y las `rpc`. `my_role` y `is_assigned` corren con permisos del dueño porque las políticas de `profiles` llaman a `my_role`, y leer `profiles` como el usuario volvería a disparar esas políticas sin fin. `search_path = ''` con nombres completos (`public.profiles`) impide que otra tabla con el mismo nombre se use en su lugar (decidido por Alex el 2 dic 2026). `my_role` da `null` sin perfil o con la cuenta desactivada; `is_admin` da `false`, no `null`; `is_assigned` exige el perfil activo y da `false` para el admin, que ve todo por `is_admin`.
 
+Las auxiliares de las `rpc` (`app.insert_profile_version`, T3.4) **no** son `security definer` ni reciben `grant`: se llaman solo desde una `rpc` y corren con sus permisos, así que llamadas solas no pueden escribir nada. En `app`, solo puede ser `security definer` una función que no escribe. `decide_rule` (RF-17) y los imports (RF-03) deberán reutilizar `app.insert_profile_version`, ampliándola con `source_import_id` y `source_rule_id` en una migración nueva.
+
 **Dos barreras** (migraciones `row_level_security` y `function_privileges`, T3.3):
 - **Permisos de tabla:** `anon` no tiene ninguno (recibe un error, no una lista vacía) y `authenticated` solo `select`. Los permisos por fila no frenan `truncate`, y Supabase da todos los permisos a los dos roles en cada tabla nueva.
 - **Permisos por fila:** activados en todas las tablas, con políticas de lectura solamente.
@@ -532,15 +535,21 @@ Next.js llama estas funciones con la sesión del usuario (`supabase.rpc(...)`). 
 | `pass_video_review(piece_id)` | revisor asignado, admin | El clip pasa de `in_video_review` a `ready` | RF-15 |
 | `deliver_job(job_id)` | operador asignado, admin | Verifica que todo esté aprobado, pasa a `delivering`, encola `deliver` | RF-16 |
 | `create_share(package_id)` / `revoke_share(share_id)` | operador asignado, admin | Link compartible | RF-16 |
-| `save_profile_version(client_id, voice, edit_spec, note)` | admin | Nueva versión del perfil | RF-02 |
-| `save_baseline_version(spec, note)` | admin | Nueva versión de las reglas base | RF-02 |
-| `upsert_client(...)`, `archive_client(id)` | admin | Clientes | RF-02 |
-| `set_assignment(client_id, user_id, assigned)` | admin | Asignaciones; rechaza usuarios `admin` (solo `operator` o `video_reviewer`) | RF-01 |
+| `save_profile_version(client_id, voice, edit_spec, note)` | admin | Nueva versión del perfil (`source = 'form'`); devuelve su id y la deja vigente. Solo comprueba que `voice` y `edit_spec` sean objetos JSON y que haya nota; el contenido del Edit Spec lo valida la app antes de llamar (§4.2) | RF-02 |
+| `rollback_profile_version(version_id, note)` | admin | Vuelve a una versión anterior copiándola en una nueva (`source = 'rollback'`); la base copia el contenido, el navegador no lo envía. `55000` si la voz y el Edit Spec son iguales a los de la vigente | RF-02 |
+| `save_baseline_version(spec, note)` | admin | Nueva versión de las reglas base (`n+1` para toda la agencia); devuelve su id y la deja vigente en `app_settings` (`updated_by`, `updated_at`). Bloquea la fila única de `app_settings` para que dos admins no choquen; `P0002` si esa fila falta | RF-02 |
+| `upsert_client(id, name, output_language, post_platforms, blog_platform, piece_mix, cost_cap_per_video_usd, video_review_enabled, broll_enabled)` | admin | Crea el cliente si `id` es `null` y lo edita si no; devuelve el id. Los 9 parámetros son obligatorios y sin valor por defecto: un campo olvidado falla en vez de volver a su valor de fábrica. Guarda `trim(name)`. No edita un cliente archivado (`55000`) ni toca `status` o `current_profile_version_id` | RF-02 |
+| `archive_client(id)` / `restore_client(id)` | admin | Archivar y volver a activar, con `update … where status = <esperado>`: repetir la acción da `55000` | RF-02 |
+| `set_assignment(client_id, user_id, assigned)` | admin | Asigna o quita; repetir la acción no es error (quitar algo que no existe tampoco). Al asignar rechaza usuario `admin` (`22023`), cuenta desactivada y cliente archivado (`55000`) e inexistentes (`P0002`). Al quitar no valida nada más, para poder limpiar siempre | RF-01 |
 | `mark_example(piece_version_id, note)` / `remove_example(id)` | admin | Ejemplos del perfil | Perfil |
 | `decide_rule(rule_id, accept)` | admin | Acepta o rechaza; si acepta, nueva versión del perfil | RF-17 |
 | `retry_job(job_id)` / `retry_piece(piece_id)` | operador asignado, admin | Vuelve a crear los pasos desde el que falló | RNF-03 |
 | `cancel_job(job_id)` | operador asignado, admin | Pide cancelar; el worker detiene lo que corre | — |
 | `resume_job(job_id, new_cap_usd)` | admin | Sube el tope y saca el trabajo de `paused_budget` | RNF-05 |
+
+**Códigos de error** (decidido por Alex el 3 dic 2026, T3.4; también en `06` §9, fila "Errores"): `42501` sin permiso, `P0002` no existe, `55000` el estado no lo permite, `22023` argumento inválido. `23514` (un check de la tabla) y `23502` (columna obligatoria vacía) cuentan también como argumento inválido: los valores permitidos de un campo viven en el check de la tabla, para que valgan para cualquier escritor, y que un texto no esté vacío (nombre, nota) lo exige la `rpc`. Las Server Actions traducen el código a `{ ok: false, error }`.
+
+**Versión `n+1` sin choques:** las dos `rpc` del perfil usan la auxiliar `app.insert_profile_version`, que bloquea la fila del cliente (`select … for update`), calcula `max(version) + 1`, inserta y mueve la vigente; `save_baseline_version` hace lo mismo con la fila de `app_settings`. Un segundo guardado simultáneo espera al primero (medido: 2,2 s con el primero retenido 3 s) y queda con el número siguiente.
 
 **Crear cuentas** (RF-01) no puede ser una `rpc` porque usa la API de administración de Auth: es un Route Handler de Next.js con `service_role` que verifica que el usuario sea admin, llama `auth.admin.createUser` e inserta en `profiles`.
 
