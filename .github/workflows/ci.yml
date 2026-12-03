@@ -1,5 +1,5 @@
 # Checks every pull request and every push to main (docs/06 §11).
-# The "worker" job is a required status check of the protect-main ruleset:
+# The "worker" and "db" jobs are required status checks of the protect-main ruleset:
 # a pull request with a red check cannot be merged.
 name: CI
 
