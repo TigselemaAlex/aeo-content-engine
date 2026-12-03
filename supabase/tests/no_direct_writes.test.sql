@@ -3,15 +3,15 @@
 -- tested here: table privileges (anon and signed-in users can only read) and
 -- row level security (on in every table, with read policies only).
 --
--- The structural checks run over every table in public, so a table added later
--- without row level security, with a write policy or with write privileges
--- fails here even if nobody wrote a test for it.
+-- The structural checks run over everything in public, so a table, function,
+-- sequence or view added later with the wrong privileges fails here even if
+-- nobody wrote a test for it.
 
 begin;
 
 create extension if not exists pgtap with schema extensions;
 
-select plan(68);
+select plan(71);
 
 -- Every table in public has row level security on.
 select is_empty(
@@ -26,16 +26,58 @@ select is_empty(
     'no public table has an insert, update or delete policy'
 );
 
--- anon has no privilege at all, signed-in users only select.
+-- anon has no privilege at all, signed-in users only select. has_*_privilege
+-- measures what the role can really do, wherever the privilege comes from
+-- (granted to the role itself, to PUBLIC or to a role it belongs to).
+create temp view table_privileges as
+select c.relname as table_name, p.privilege, r.role_name
+from pg_class c
+cross join unnest(array['SELECT', 'INSERT', 'UPDATE', 'DELETE', 'TRUNCATE', 'REFERENCES', 'TRIGGER'])
+    as p (privilege)
+cross join unnest(array['anon', 'authenticated']) as r (role_name)
+where c.relnamespace = 'public'::regnamespace
+  and c.relkind in ('r', 'p', 'v', 'm', 'f')
+  and has_table_privilege(r.role_name, c.oid, p.privilege);
+
 select is_empty(
-    $$select table_name || ': ' || privilege_type from information_schema.role_table_grants
-      where table_schema = 'public' and grantee = 'anon'$$,
+    $$select table_name || ': ' || privilege from table_privileges where role_name = 'anon'$$,
     'anon has no privileges on public tables'
 );
 select is_empty(
-    $$select table_name || ': ' || privilege_type from information_schema.role_table_grants
-      where table_schema = 'public' and grantee = 'authenticated' and privilege_type <> 'SELECT'$$,
+    $$select table_name || ': ' || privilege from table_privileges
+      where role_name = 'authenticated' and privilege <> 'SELECT'$$,
     'signed-in users have no privilege but select on public tables'
+);
+
+-- anon calls no function: the API exposes every function in public, and the
+-- write functions run with the owner's privileges.
+select is_empty(
+    $$select p.oid::regprocedure::text from pg_proc p
+      where p.pronamespace in ('public'::regnamespace, 'app'::regnamespace)
+        and has_function_privilege('anon', p.oid, 'EXECUTE')$$,
+    'anon cannot execute any function in public or app'
+);
+
+-- Nothing in the browser inserts rows, so no sequence is usable from it.
+select is_empty(
+    $$select c.relname || ': ' || r.role_name from pg_class c
+      cross join unnest(array['anon', 'authenticated']) as r (role_name)
+      where c.relnamespace = 'public'::regnamespace and c.relkind = 'S'
+        and (has_sequence_privilege(r.role_name, c.oid, 'USAGE')
+             or has_sequence_privilege(r.role_name, c.oid, 'UPDATE'))$$,
+    'anon and signed-in users cannot use any public sequence'
+);
+
+-- A view reads as its owner by default, who skips row level security. Every
+-- view in public must read with the permissions of whoever queries it.
+select is_empty(
+    $$select c.relname from pg_class c
+      where c.relnamespace = 'public'::regnamespace and c.relkind = 'v'
+        and not exists (
+            select 1 from unnest(c.reloptions) as o
+            where o in ('security_invoker=true', 'security_invoker=on', 'security_invoker=1')
+        )$$,
+    'every public view uses security_invoker'
 );
 
 -- Every write, on every table, fails for the admin (the most trusted user) and
