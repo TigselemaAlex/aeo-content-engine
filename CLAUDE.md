@@ -6,9 +6,9 @@ Content Engine de AEO.co: app web interna donde el operador sube el video largo 
 
 ## Estado
 
-Monorepo con su esqueleto (T1.2): `apps/`, `packages/` y `templates/` existen pero están vacías; `supabase/` tiene su `config.toml` (T3.1), las migraciones de usuarios, clientes y perfil y un `seed.sql` con 3 cuentas locales (T3.2); los permisos por fila llegan en la T3.3, así que estas migraciones no se aplican en la nube antes. `worker/` ya es un proyecto uv (T1.3) donde funcionan `uv run ruff check` (exige docstrings, reglas `D`), `uv run python -m pyright`, `uv run python -m pytest` (incluye los doctests de `src/`) y los comandos `uv run python -m content_engine hello`, `extract-audio`, `transcribe` (T1.4), `cut` (T1.6), `detect-faces` (T2.1), `camera-path` (T2.2), `compose` y `verify-clip` (T2.3), `captions` (T2.4, con `--captions` en `compose` y `verify-clip`), desde la T2.5 el audio a −14 LUFS dentro de `compose`, medido por `verify-clip`, y `decide-clip` (T2.6: Claude devuelve el JSON de decisiones de un momento; necesita `ANTHROPIC_API_KEY` y gasta unos centavos por llamada) y `prototype` (T2.7: del video al clip final con hook y las 23 comprobaciones; con `--decision` reutiliza una decisión guardada sin gastar). En Windows se usa `python -m` porque el sistema puede bloquear los lanzadores `.exe` de uv (ver `worker/README.md`). De los comandos `pnpm` de abajo solo existen `pnpm lint` y `pnpm test`, y por ahora solo cubren el worker (Ruff, Pyright, import-linter y pytest); el resto se agrega en la tarea que crea lo que necesita. Repo público en GitHub con `main` protegida: todo cambio entra por rama y pull request, y el CI (`.github/workflows/ci.yml`, trabajo `worker`) tiene que pasar para fusionar.
+Monorepo con su esqueleto (T1.2): `apps/`, `packages/` y `templates/` existen pero están vacías; `supabase/` tiene su `config.toml` (T3.1), las migraciones de usuarios, clientes y perfil y un `seed.sql` con 3 cuentas locales (T3.2), y los permisos por fila con 127 pruebas pgTAP en `supabase/tests` (T3.3). Nada se aplicó todavía en la nube (antes de hacerlo, `docs/00`, sección "Despliegue"). `worker/` ya es un proyecto uv (T1.3) donde funcionan `uv run ruff check` (exige docstrings, reglas `D`), `uv run python -m pyright`, `uv run python -m pytest` (incluye los doctests de `src/`) y los comandos `uv run python -m content_engine hello`, `extract-audio`, `transcribe` (T1.4), `cut` (T1.6), `detect-faces` (T2.1), `camera-path` (T2.2), `compose` y `verify-clip` (T2.3), `captions` (T2.4, con `--captions` en `compose` y `verify-clip`), desde la T2.5 el audio a −14 LUFS dentro de `compose`, medido por `verify-clip`, y `decide-clip` (T2.6: Claude devuelve el JSON de decisiones de un momento; necesita `ANTHROPIC_API_KEY` y gasta unos centavos por llamada) y `prototype` (T2.7: del video al clip final con hook y las 23 comprobaciones; con `--decision` reutiliza una decisión guardada sin gastar). En Windows se usa `python -m` porque el sistema puede bloquear los lanzadores `.exe` de uv (ver `worker/README.md`). De los comandos `pnpm` de abajo solo existen `pnpm lint` y `pnpm test`, que por ahora solo cubren el worker (Ruff, Pyright, import-linter y pytest), y `pnpm test:db` (pgTAP; necesita la pila local encendida y la base recién reseteada); el resto se agrega en la tarea que crea lo que necesita. Repo público en GitHub con `main` protegida: todo cambio entra por rama y pull request, y el CI (`.github/workflows/ci.yml`, trabajos `worker` y `db`) tiene que pasar para fusionar.
 
-**Progreso:** última tarea cerrada **T3.2** (2 dic 2026, tablas de usuarios, clientes y perfil, y `supabase/seed.sql`) · siguiente **T3.3**. Registro completo en `docs/progreso.md`; al cerrar una tarea se agrega ahí una línea y se reemplaza esta.
+**Progreso:** última tarea cerrada **T3.3** (2 dic 2026, permisos por fila y 127 pruebas pgTAP) · siguiente **T3.4**. Registro completo en `docs/progreso.md`; al cerrar una tarea se agrega ahí una línea y se reemplaza esta.
 
 ## Dónde está el resto
 
@@ -69,6 +69,7 @@ Las Fases 2, 3 y 4 **no están planificadas**: hay que escribirlas con el format
 - `service_role` nunca en el navegador; en la web solo para crear cuentas, verificando antes que quien llama es admin.
 - Las versiones (perfil, reglas base, piezas) no se editan: cada cambio crea una nueva.
 - Cada cambio de esquema es una migración nueva; nunca edites una aplicada. Cada cambio de RLS o `rpc` lleva su prueba pgTAP.
+- Tablas, funciones y secuencias nacen cerradas para el navegador: cada tabla nueva da `select` a `authenticated`, activa RLS y escribe sus políticas; toda función `security definer` lleva `set search_path = ''`; las vistas, `security_invoker` (`docs/06` §9).
 
 **Worker y prompts**
 
@@ -95,7 +96,7 @@ Scripts de la raíz, creados en el Sprint 1 (T1.2) y el Sprint 3.
 | `pnpm dev:web` | Next.js en desarrollo |
 | `pnpm dev:worker` | `docker compose up worker-io worker-cpu worker-maintenance` |
 | `pnpm gen` | Tipos de Supabase + JSON Schema + tipos TS y zod |
-| `pnpm test` / `pnpm test:db` | Vitest y pytest unitarios · pgTAP e integración del worker |
+| `pnpm test` / `pnpm test:db` | Vitest y pytest unitarios · pgTAP e integración del worker (hoy solo pgTAP) |
 | `pnpm lint` | ESLint, Prettier, dependency-cruiser, Ruff, Pyright, import-linter |
 
 Una sola prueba: `uv run python -m pytest tests/unit/test_timeline.py::test_nombre` en `worker/`, `pnpm vitest run archivo.test.ts -t "nombre"` en la web, `supabase test db` para pgTAP.

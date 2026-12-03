@@ -1,5 +1,5 @@
 # Checks every pull request and every push to main (docs/06 §11).
-# The "worker" job is a required status check of the protect-main ruleset:
+# The "worker" and "db" jobs are required status checks of the protect-main ruleset:
 # a pull request with a red check cannot be merged.
 name: CI
 
@@ -72,3 +72,27 @@ jobs:
       - name: Pytest (unit tests and doctests)
         timeout-minutes: 6
         run: uv run pytest
+
+  # Migrations, seed and pgTAP tests (row level security and integrity) on a
+  # local Supabase stack, the same one used in development.
+  db:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      # Same CLI version as on the development machine, so both run the same
+      # Postgres image and the same pgTAP runner.
+      - uses: supabase/setup-cli@v1
+        with:
+          version: 3.1.0
+
+      # Applies the migrations and the seed. Auth stays on because it creates the
+      # auth tables the seed fills; the rest is not used by the tests.
+      - name: Start Supabase
+        run: >-
+          supabase start
+          -x realtime,storage-api,imgproxy,mailpit,postgres-meta,studio,edge-runtime,logflare,vector,supavisor
+
+      - name: pgTAP
+        run: supabase test db

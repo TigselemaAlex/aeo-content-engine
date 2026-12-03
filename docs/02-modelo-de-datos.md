@@ -432,7 +432,7 @@ L = leer · E = escribir (siempre vía funciones `rpc`, §5.3) · — = sin acce
 
 | Tabla | Admin | Operador | Revisor de video | Worker |
 | --- | --- | --- | --- | --- |
-| `profiles` | L/E | L (nombres y roles) | L (nombres y roles) | L |
+| `profiles` | L/E | L (todas las columnas, correo incluido) | L (todas las columnas, correo incluido) | L |
 | `client_assignments` | L/E | L (las suyas) | L (las suyas) | L |
 | `app_settings` | L/E | L | — | L |
 | `clients` | L/E | L asignados | L asignados | L |
@@ -452,30 +452,42 @@ L = leer · E = escribir (siempre vía funciones `rpc`, §5.3) · — = sin acce
 
 El worker usa la clave `service_role`, que no pasa por RLS.
 
+`profiles` se lee completo, correo incluido (decidido por Alex el 2 dic 2026, T3.3): RLS filtra filas, no columnas, y son correos de trabajo de una herramienta interna. Un usuario desactivado no lee ni su propio perfil, así que el login trata igual "desactivado" y "sin perfil" (`00`, fila "Permisos por fila").
+
 ### 5.2 RLS: funciones auxiliares y políticas
 
 Toda la lógica de permisos vive en tres funciones. Las políticas RLS y las funciones `rpc` usan las mismas, así no hay dos fuentes de verdad.
 
 ```sql
-create schema if not exists app;
+create schema app;
+grant usage on schema app to authenticated;
 
-create function app.my_role() returns user_role
-language sql stable security definer set search_path = public as $$
-  select role from profiles where id = auth.uid() and is_active
+create function app.my_role() returns public.user_role
+language sql stable security definer set search_path = '' as $$
+  select role from public.profiles where id = auth.uid() and is_active
 $$;
 
 create function app.is_admin() returns boolean
-language sql stable as $$ select app.my_role() = 'admin' $$;
+language sql stable set search_path = '' as $$
+  select coalesce(app.my_role() = 'admin', false)
+$$;
 
 create function app.is_assigned(p_client_id uuid) returns boolean
-language sql stable security definer set search_path = public as $$
+language sql stable security definer set search_path = '' as $$
   select exists (
-    select 1 from client_assignments a
-    join profiles p on p.id = a.user_id and p.is_active
+    select 1 from public.client_assignments a
+    join public.profiles p on p.id = a.user_id and p.is_active
     where a.user_id = auth.uid() and a.client_id = p_client_id
   )
 $$;
 ```
+
+(Migración `rls_helpers`, T3.3.) La API solo expone `public`, así que nadie llama a `app.*` desde el navegador: solo las políticas y las `rpc`. `my_role` y `is_assigned` corren con permisos del dueño porque las políticas de `profiles` llaman a `my_role`, y leer `profiles` como el usuario volvería a disparar esas políticas sin fin. `search_path = ''` con nombres completos (`public.profiles`) impide que otra tabla con el mismo nombre se use en su lugar (decidido por Alex el 2 dic 2026). `my_role` da `null` sin perfil o con la cuenta desactivada; `is_admin` da `false`, no `null`; `is_assigned` exige el perfil activo y da `false` para el admin, que ve todo por `is_admin`.
+
+**Dos barreras** (migraciones `row_level_security` y `function_privileges`, T3.3):
+- **Permisos de tabla:** `anon` no tiene ninguno (recibe un error, no una lista vacía) y `authenticated` solo `select`. Los permisos por fila no frenan `truncate`, y Supabase da todos los permisos a los dos roles en cada tabla nueva.
+- **Permisos por fila:** activados en todas las tablas, con políticas de lectura solamente.
+- **Todo nace cerrado:** con `alter default privileges`, las tablas nuevas no dan permisos a `anon` ni a `authenticated`, las funciones nuevas no se pueden ejecutar con `anon` (el `execute` que Postgres da a `PUBLIC` se quita para todos los esquemas) y las secuencias nuevas no se usan desde el navegador. Lo que hay que hacer al crear cada objeto está en `06` §9 (fila "Migraciones"); `supabase/tests/no_direct_writes.test.sql` falla si algo de `public` queda abierto.
 
 Ejemplos de políticas (todas las tablas tienen RLS activado; **no hay políticas de insert, update ni delete** para `authenticated`):
 
@@ -502,11 +514,11 @@ create policy cost_events_select on cost_events for select to authenticated
 using ( (select app.is_admin()) );
 ```
 
-`(select app.is_admin())` entre paréntesis hace que Postgres la evalúe una vez por consulta y no por fila.
+`(select app.is_admin())` entre paréntesis hace que Postgres la evalúe una vez por consulta y no por fila. `app.is_assigned(client_id)` recibe una columna de la fila, así que corre una vez por fila: con las tablas de la T3.3 no importa, pero en `pieces` y `corrections` (miles de filas) conviene una función `app.my_client_ids()` y la forma `client_id in (select app.my_client_ids())`, que se evalúa una vez por consulta (T5.1).
 
 ### 5.3 Escrituras: funciones `rpc`
 
-Next.js llama estas funciones con la sesión del usuario (`supabase.rpc(...)`). Cada una es `security definer`, valida rol, asignación y **estado actual**, hace el cambio y, si corresponde, encola pasos en `job_steps`, todo en una transacción.
+Next.js llama estas funciones con la sesión del usuario (`supabase.rpc(...)`). Cada una es `security definer` con `set search_path = ''` y nombres completos (decidido por Alex el 2 dic 2026, `00` fila "Permisos por fila"), valida rol, asignación y **estado actual**, hace el cambio y, si corresponde, encola pasos en `job_steps`, todo en una transacción. Nacen ejecutables por `authenticated` y no por `anon` (§5.2).
 
 | Función | Quién | Qué hace | RF |
 | --- | --- | --- | --- |
