@@ -76,10 +76,12 @@ if (esPython && /\/steps\//.test(ruta) && /^\s*(?:from|import)\s+\S*adapters/m.t
     'ya armados en StepContext (storage, llm, transcriber...).');
 }
 
-// 3. Todo lo de modules/*/server/ empieza con import 'server-only'.
+// 3. Todo lo de modules/*/server/ empieza con import 'server-only'. En un archivo de
+//    Server Actions va justo despues de "use server": Next exige esa directiva primero
+//    (con server-only antes, la build falla: 4 dic 2026, T3.5).
 if (esTsx && /\/apps\/web\/src\/modules\/[^/]+\/server\//.test(ruta)) {
   const primera = texto.split('\n').map((l) => l.trim())
-    .find((l) => l !== '' && !l.startsWith('//')) ?? '';
+    .find((l) => l !== '' && !l.startsWith('//') && !/^['"]use server['"];?$/.test(l)) ?? '';
   if (!/^import\s+['"]server-only['"]/.test(primera)) {
     anota('server-only', "este archivo esta en modules/*/server/ y debe empezar con " +
       "import 'server-only'; asi el build falla si lo importa un componente de cliente.");
