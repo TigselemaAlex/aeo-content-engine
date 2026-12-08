@@ -42,7 +42,13 @@ const icons: Record<string, Icon> = {
 const itemClass =
   "h-10 gap-3 px-2.5 data-active:bg-sidebar-primary data-active:font-semibold data-active:text-sidebar-primary-foreground [&_svg]:size-5 group-data-[collapsible=icon]:size-10! group-data-[collapsible=icon]:p-2.5!";
 
-export function AppSidebar({ fullName, role }: { fullName: string; role: Role }) {
+export function AppSidebar({
+  fullName,
+  role,
+}: {
+  fullName: string;
+  role: Role;
+}) {
   const pathname = usePathname();
   const { state, toggleSidebar } = useSidebar();
   const collapsed = state === "collapsed";
@@ -63,7 +69,11 @@ export function AppSidebar({ fullName, role }: { fullName: string; role: Role })
       <SidebarContent>
         {navFor(role).map((group) => (
           <SidebarGroup key={group.items[0].href}>
-            {group.label && <SidebarGroupLabel className="text-sm">{group.label}</SidebarGroupLabel>}
+            {group.label && (
+              <SidebarGroupLabel className="text-sm">
+                {group.label}
+              </SidebarGroupLabel>
+            )}
             <SidebarMenu className="gap-1 rounded-xl bg-muted/60 p-1">
               {group.items.map((item) => {
                 const ItemIcon = icons[item.href];
@@ -94,7 +104,11 @@ export function AppSidebar({ fullName, role }: { fullName: string; role: Role })
         <SidebarMenu className="p-1">
           <SidebarMenuItem>
             <form action={signOut}>
-              <SidebarMenuButton type="submit" tooltip={navMessages.signOut} className={itemClass}>
+              <SidebarMenuButton
+                type="submit"
+                tooltip={navMessages.signOut}
+                className={itemClass}
+              >
                 <IconLogout stroke={1.5} />
                 <span>{navMessages.signOut}</span>
               </SidebarMenuButton>
@@ -106,8 +120,14 @@ export function AppSidebar({ fullName, role }: { fullName: string; role: Role })
               tooltip={collapsed ? navMessages.expand : navMessages.collapse}
               className={itemClass}
             >
-              {collapsed ? <IconLayoutSidebarLeftExpand stroke={1.5} /> : <IconLayoutSidebarLeftCollapse stroke={1.5} />}
-              <span>{navMessages.collapse}</span>
+              {collapsed ? (
+                <IconLayoutSidebarLeftExpand stroke={1.5} />
+              ) : (
+                <IconLayoutSidebarLeftCollapse stroke={1.5} />
+              )}
+              <span>
+                {collapsed ? navMessages.expand : navMessages.collapse}
+              </span>
             </SidebarMenuButton>
           </SidebarMenuItem>
         </SidebarMenu>

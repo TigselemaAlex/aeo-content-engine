@@ -89,7 +89,8 @@ if (esTsx && /\/apps\/web\/src\/modules\/[^/]+\/server\//.test(ruta)) {
 }
 
 // 4. Iconos de Tabler, no Lucide.
-if (esWeb && /lucide-react/.test(texto)) {
+// Solo imports: la regla de dependency-cruiser que lo prohibe tambien nombra el paquete.
+if (esWeb && /(?:from|import|require)\s*\(?\s*["']lucide-react/.test(texto)) {
   anota('iconos', 'el proyecto usa Tabler (@tabler/icons-react, trazo 1.5). Cambia el icono de ' +
     'Lucide por el equivalente de Tabler, tambien en los componentes de shadcn.');
 }

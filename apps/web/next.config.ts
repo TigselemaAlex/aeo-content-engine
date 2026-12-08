@@ -1,7 +1,7 @@
 import type { NextConfig } from "next";
 import { existsSync } from "node:fs";
 
-const rootEnv = "../../.env"
+const rootEnv = "../../.env";
 if (existsSync(rootEnv)) process.loadEnvFile(rootEnv); // Load the env variables in the root monorepo
 
 const nextConfig: NextConfig = {
