@@ -1,0 +1,2 @@
+# Eval patches must keep LF on checkout, or git apply rejects them on Windows.
+*.patch -text

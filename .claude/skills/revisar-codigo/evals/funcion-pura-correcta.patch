@@ -1,0 +1,49 @@
+diff --git a/worker/src/content_engine/piece_types/clip/domain/clamp.py b/worker/src/content_engine/piece_types/clip/domain/clamp.py
+new file mode 100644
+--- /dev/null
++++ b/worker/src/content_engine/piece_types/clip/domain/clamp.py
+@@ -0,0 +1,23 @@
++"""Keep a time inside the clip, in milliseconds of the source video."""
++
++
++def clamp_ms(value_ms: int, start_ms: int, end_ms: int) -> int:
++    """Return ``value_ms`` moved inside ``[start_ms, end_ms]``.
++
++    Args:
++        value_ms: Time to clamp.
++        start_ms: First millisecond of the clip.
++        end_ms: Last millisecond of the clip; not before ``start_ms``.
++
++    Returns:
++        The closest time inside the clip.
++
++    Raises:
++        ValueError: If ``end_ms`` is before ``start_ms``.
++
++    >>> clamp_ms(500, 1000, 2000)
++    1000
++    """
++    if end_ms < start_ms:
++        raise ValueError(f"end_ms {end_ms} is before start_ms {start_ms}")
++    return min(max(value_ms, start_ms), end_ms)
+diff --git a/worker/tests/unit/test_clamp.py b/worker/tests/unit/test_clamp.py
+new file mode 100644
+--- /dev/null
++++ b/worker/tests/unit/test_clamp.py
+@@ -0,0 +1,16 @@
++import pytest
++
++from content_engine.piece_types.clip.domain.clamp import clamp_ms
++
++
++@pytest.mark.parametrize(
++    ("value", "expected"),
++    [(500, 1000), (1000, 1000), (1500, 1500), (2000, 2000), (2500, 2000)],
++)
++def test_clamp_ms_keeps_time_inside_clip(value: int, expected: int) -> None:
++    assert clamp_ms(value, 1000, 2000) == expected
++
++
++def test_clamp_ms_rejects_reversed_range() -> None:
++    with pytest.raises(ValueError, match="before start_ms"):
++        clamp_ms(0, 2000, 1000)

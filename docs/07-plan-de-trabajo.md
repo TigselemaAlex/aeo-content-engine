@@ -227,6 +227,8 @@ La Fase 1 queda en 4 sprints (8 semanas) en lugar de las 4 a 5 semanas del resum
 **Terminaste cuando:** las pruebas pasan y el camino generado sobre tu grabación se ve estable en un gráfico simple (x en el tiempo).
 
 ### T2.2b · Docstrings de calidad y agente documentador
+> Tarea cerrada. Desde el 14 dic 2026 los agentes que nombra son skills: el `documentador` es `documentar-codigo` y el revisor es `revisar-codigo`, en `.claude/skills/` (`00`, fila "Skills en vez de agentes").
+
 `documentacion` · `worker` · ~6 h
 **Lee antes:** `06-arquitectura-del-codigo.md` §9 (convenciones) y `.claude/agents/revisor-de-codigo.md` (cómo está escrito un agente).
 

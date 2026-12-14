@@ -79,7 +79,7 @@ const CHECK_TIMEOUT_MS = 120_000;
  * Same checks and order as the `worker` job of `.github/workflows/ci.yml`: Ruff lint and
  * docstrings, Ruff format, Pyright, import-linter and pytest (unit tests and doctests).
  * One difference in what is checked: Ruff ignores `D1` (missing docstrings). Since 2 Dec
- * 2026 the developer may write the code and the `documentador` agent adds the docstrings when
+ * 2026 the developer may write the code and the `documentar-codigo` skill adds the docstrings when
  * the task closes, so a missing one would block every turn until then; `pnpm lint` and the CI
  * still require them (`docs/00`, "Modos de trabajo"). A badly written docstring still fails.
  * The other differences are about how the output looks or how it starts: Ruff prints

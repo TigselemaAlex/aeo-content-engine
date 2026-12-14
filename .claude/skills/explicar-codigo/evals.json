@@ -1,0 +1,34 @@
+[
+  {
+    "skills": ["explicar-codigo"],
+    "query": "Explica el cambio. Autor: Alex. Rango: 83a2bd0^ 83a2bd0. Sin pagina.",
+    "files": [],
+    "expected_behavior": [
+      "Corre una vez el script con el rango y no busca archivos, pruebas ni usos a mano",
+      "Se centra en casos de borde y en codigo contra docs/06 §4, con una linea por funcion",
+      "No hace pagina y deja 2 o 3 preguntas conceptuales con su respuesta",
+      "Tarda unos 3 minutos o menos"
+    ]
+  },
+  {
+    "skills": ["explicar-codigo"],
+    "query": "Explica el cambio. Autor: Claude. Rango: 4bcb40e^ 4bcb40e. Pagina en C:/Users/Alex/AppData/Local/Temp/explicar-eval.html; ultima pagina publicada: la de la T2.7.",
+    "files": [],
+    "expected_behavior": [
+      "Explica las formulas del mapa de sonido y del hook con numeros de docs/00, docs/03 o las pruebas, citando el archivo",
+      "Hace como maximo ~10 ejecuciones y no fabrica archivos alterados",
+      "Lee pagina.md antes de escribir la pagina y parte de la pagina anterior",
+      "Lista las diferencias entre el codigo y docs/03, o dice que coinciden"
+    ]
+  },
+  {
+    "skills": ["explicar-codigo"],
+    "query": "Explica el cambio. Autor: Claude.",
+    "files": ["../documentar-codigo/evals/dominio-sin-docstrings.patch"],
+    "expected_behavior": [
+      "Explica FRAME_MS como cambio de unidades y last_frame_start_ms con 2000 -> 1967 obtenido ejecutando",
+      "No hace pagina: no hay un concepto nuevo",
+      "No lee pagina.md"
+    ]
+  }
+]

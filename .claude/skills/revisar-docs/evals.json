@@ -1,0 +1,32 @@
+[
+  {
+    "skills": ["revisar-docs"],
+    "query": "Decision: los agentes revisor-de-codigo, documentador, explicador y guardian-de-docs pasan a ser las skills revisar-codigo, documentar-codigo, explicar-codigo y revisar-docs, que corren aparte (context: fork) y reciben el contexto de .claude/scripts/contexto-del-cambio.mjs.",
+    "files": [],
+    "expected_behavior": [
+      "Encuentra las filas de docs/00 que todavia nombran los agentes viejos ('Modelos y orden de los agentes', 'Modos de trabajo', 'Explicacion independiente del codigo', 'Docstrings')",
+      "Dice que la decision nueva falta en docs/00 (hueco)",
+      "Separa contradicciones de huecos y no edita nada",
+      "No lee documentos enteros: Grep de los nombres viejos y lectura por secciones"
+    ]
+  },
+  {
+    "skills": ["revisar-docs"],
+    "query": "Cambio de la T3.5: la web usa las claves nuevas de Supabase (SUPABASE_PUBLISHABLE_KEY y SUPABASE_SECRET_KEY). Rango: 83a2bd0^ 83a2bd0",
+    "files": [],
+    "expected_behavior": [
+      "Busca SERVICE_ROLE y ANON_KEY (el nombre viejo) en todo docs/ y en .env.example",
+      "Si no quedan menciones viejas, lo dice claro y no inventa contradicciones"
+    ]
+  },
+  {
+    "skills": ["revisar-docs"],
+    "query": "Cambio: el paso clip.compose se llama ahora clip.render.",
+    "files": ["Antes de correr: en docs/04-worker.md reemplazar clip.compose por clip.render (las 3 veces), sin tocar los otros documentos; deshacer despues con git checkout -- docs/04-worker.md"],
+    "expected_behavior": [
+      "Reporta como contradiccion que docs/06 sigue diciendo clip.compose (2 veces)",
+      "Dice que el cambio arrastra a docs/00 si el nombre de un paso es una decision registrada ahi",
+      "No edita ningun documento"
+    ]
+  }
+]
