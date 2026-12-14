@@ -1,5 +1,6 @@
 import { navMessages } from "@/modules/auth";
 
+/** Show the home page at `/`: the app name and a hint to pick a section in the menu. */
 export default function HomePage() {
   return (
     <div>

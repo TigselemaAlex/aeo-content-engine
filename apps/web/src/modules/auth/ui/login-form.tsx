@@ -14,6 +14,15 @@ import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 
+/**
+ * Render the sign-in card with email and password fields.
+ *
+ * Submits to the `signIn` Server Action and shows its error message, if any.
+ * The email is a controlled input (kept in `useState`) so it stays after a
+ * failed attempt: React 19 clears the uncontrolled fields when an action ends
+ * without throwing. The password is left uncontrolled on purpose, so it is
+ * cleared after every attempt. The button is disabled while the request runs.
+ */
 export function LoginForm() {
   const [result, formAction, pending] = useActionState(signIn, null);
   const [email, setEmail] = useState("");

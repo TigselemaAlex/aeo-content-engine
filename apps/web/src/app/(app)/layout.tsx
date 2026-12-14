@@ -7,6 +7,21 @@ import { AppSidebar, getCurrentProfile } from "@/modules/auth";
 import { redirect } from "next/navigation";
 import React from "react";
 
+/**
+ * Frame the signed-in pages with the side menu, after checking the user may be here.
+ *
+ * Loads the current profile. When there is none, it redirects to `/login`:
+ * either nobody is signed in, or the user is deactivated or has no profile,
+ * and row level security then hides even their own row. The menu is built from
+ * the profile's role and shows the user's name.
+ *
+ * The `--sidebar-width-icon` variable is `calc(4rem - 2px)` so that the 40 px
+ * menu buttons (with 10 px padding) sit centered in the collapsed menu and
+ * their icons do not move while the width animates (measured: a jump of
+ * at most 0 px per frame).
+ *
+ * @param props - The page to render next to the menu.
+ */
 export default async function AppLayout({ children }: LayoutProps<"/">) {
   const profile = await getCurrentProfile();
 

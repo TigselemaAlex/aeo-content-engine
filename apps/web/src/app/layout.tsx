@@ -12,10 +12,19 @@ const geistMono = Geist_Mono({
   subsets: ["latin"],
 });
 
+/** Page title shown in the browser tab for every route. */
 export const metadata: Metadata = {
   title: "Content Engine",
 };
 
+/**
+ * Wrap every page in the `html` and `body` tags, with the Manrope and Geist Mono fonts loaded.
+ *
+ * The fonts are exposed as the CSS variables `--font-manrope` and
+ * `--font-geist-mono`. The page language is English.
+ *
+ * @param props - The children to render inside `body`.
+ */
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html

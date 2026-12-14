@@ -1,3 +1,10 @@
+/**
+ * UI texts of the login form, in English, kept in one place so they are easy to change.
+ *
+ * `wrongCredentials` is for a bad email or password only; `signInFailed` is
+ * for any other failure (Supabase down, too many attempts); `accessDenied` is
+ * for a valid login whose account is deactivated or has no profile.
+ */
 export const authMessages = {
   title: "Sign in",
   subtitle: "Use the account your admin created for you.",
@@ -11,6 +18,7 @@ export const authMessages = {
   accessDenied: "Your account has no access. Ask an admin.",
 } as const;
 
+/** UI texts of the side menu and the home page, in English. */
 export const navMessages = {
   appName: "Content Engine",
   work: "Work",

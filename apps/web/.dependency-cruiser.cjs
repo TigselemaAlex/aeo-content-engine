@@ -1,3 +1,4 @@
+// Layer rules of the web app (modules, domain, server, ui, lib); `pnpm lint` runs them with `depcruise src`.
 /** @type {import('dependency-cruiser').IConfiguration} */
 module.exports = {
   forbidden: [

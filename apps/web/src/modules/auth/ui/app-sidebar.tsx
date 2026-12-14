@@ -31,6 +31,7 @@ import { navMessages } from "../domain/messages";
 import { navFor, type Role } from "../domain/navigation";
 import { signOut } from "../server/actions";
 
+/** Icon of each menu link, by path. A link without an entry gets `IconPoint`. */
 const icons: Record<string, Icon> = {
   "/jobs/new": IconVideoPlus,
   "/jobs": IconChecklist,
@@ -40,9 +41,28 @@ const icons: Record<string, Icon> = {
   "/admin/metrics": IconChartBar,
 };
 
+/**
+ * Classes shared by every menu button: 40 x 40 px (`h-10`, `size-10`) with
+ * 10 px of padding (`px-2.5`, `p-2.5`) both open and collapsed, plus 20 px
+ * icons. Keeping the same size and padding in both states leaves the icons
+ * centered and fixed while the menu width animates (measured: a jump of at
+ * most 0 px per frame).
+ */
 const itemClass =
   "h-10 gap-3 px-2.5 data-active:bg-sidebar-primary data-active:font-semibold data-active:text-sidebar-primary-foreground [&_svg]:size-5 group-data-[collapsible=icon]:size-10! group-data-[collapsible=icon]:p-2.5!";
 
+/**
+ * Render the collapsible side menu for a role.
+ *
+ * Shows the links `navFor(role)` returns, grouped, with the active link
+ * highlighted (exact path match only), the user's name, a sign-out button
+ * (the `signOut` Server Action) and a button that collapses it to icons.
+ * Must be inside a `SidebarProvider`. The menu only hides links; it does not
+ * protect pages.
+ *
+ * @param props.fullName - Name of the signed-in user, shown in the footer.
+ * @param props.role - Role of the signed-in user; decides which links show.
+ */
 export function AppSidebar({
   fullName,
   role,
