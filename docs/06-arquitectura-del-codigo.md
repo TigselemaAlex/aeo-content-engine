@@ -100,9 +100,10 @@ apps/web/src/
 │   ├── review/
 │   ├── delivery/
 │   └── usage/
+├── proxy.ts                         # revisa la sesión en cada página (Next 16; antes middleware.ts)
 ├── components/ui/                   # shadcn/ui (generados, editables)
 └── lib/
-    ├── supabase/                    # server.ts, browser.ts, middleware.ts
+    ├── supabase/                    # server.ts, proxy.ts (lo llama src/proxy.ts); browser.ts llega con Realtime (Sprint 4)
     ├── storage/                     # firma de URLs S3 (MinIO / R2)
     ├── query/                       # QueryClient y provider de TanStack Query
     └── database.types.ts            # generado: supabase gen types
@@ -124,12 +125,14 @@ modules/review/
 | Capa | Puede importar | No puede importar |
 | --- | --- | --- |
 | `app/` | `modules/*/index`, `components/ui`, `lib` | Carpetas internas de un módulo |
-| `modules/x/ui`, `hooks` | `x/domain`, `x/server/actions` (Server Actions), `components/ui`, `lib/query`, `lib/supabase/browser` | `x/server/queries`, otros módulos internos |
-| `modules/x/server` | `x/domain`, `lib/supabase/server`, `lib/storage`, `index` de otros módulos | Código de cliente |
-| `modules/x/domain` | Solo `packages/schemas` y utilidades puras | Supabase, Next.js, React |
+| `modules/x/ui`, `hooks` | `x/domain`, `x/server/actions` (Server Actions), `components/ui`, `lib/query`, `lib/supabase/browser` | `x/server/queries`, el resto de `lib/supabase` y `lib/storage`, otros módulos internos |
+| `modules/x/server` | `x/domain`, `lib/supabase/server`, `lib/storage`, `index` de otros módulos | Código de cliente (`ui`, `hooks`, `components`) |
+| `modules/x/domain` | Su propio `domain`, `lib/database.types.ts` (tipos generados), `zod` y `packages/schemas` | Otros paquetes npm (Supabase, Next.js, React) y módulos de Node |
 | `lib/` | Paquetes externos | `modules/` |
 
-Los archivos de `server/` empiezan con `import 'server-only'`: si un componente de cliente los importa, el build falla.
+Los archivos de `server/` llevan `import 'server-only'`: si un componente de cliente los importa, el build falla. Va primero, salvo en un archivo de Server Actions: ahí la directiva `"use server"` tiene que ser la primera línea (si no, el build falla) e `import 'server-only'` va justo después.
+
+`apps/web/.dependency-cruiser.cjs` aplica esta tabla (y prohíbe `lucide-react`); corre en `pnpm lint`. Como el CI no ve `server-only` más que al compilar, su trabajo `web` incluye el build.
 
 ### 4.3 Lecturas y tiempo real
 
@@ -143,7 +146,7 @@ Así la pantalla de revisión se actualiza sola sin recargar.
 
 - Formularios y botones → **Server Action** del módulo → `supabase.rpc('approve_piece', …)` con la sesión del usuario → la función SQL valida rol, asignación y estado.
 - Las Server Actions validan la entrada con zod (esquemas de `packages/schemas`) antes de llamar a la `rpc`.
-- Crear cuentas (`auth.admin.createUser`) es una Server Action del módulo `auth` que usa la clave `service_role`, solo después de verificar que quien llama es admin.
+- Crear cuentas (`auth.admin.createUser`) es una Server Action del módulo `auth` que usa la clave secreta (`SUPABASE_SECRET_KEY`, antes `service_role`), solo después de verificar que quien llama es admin.
 
 ---
 
@@ -298,7 +301,7 @@ Los archivos generados se guardan en el repo. CI los vuelve a generar y falla si
 | Cola y repositorios | pytest + Supabase local | Toma sin duplicados, leases, dependencias, tope de costo | `worker/tests/integration` |
 | Render | pytest + FFmpeg real | Video sintético de FFmpeg (`testsrc2`, sin la grabación de prueba) → `ffprobe` y cada fotograma contra su ventana (resolución, duración, loudness). Todo filtro nuevo de FFmpeg lleva su prueba aquí; el CI usa FFmpeg 9.0.2 fijo (sha256) y ahí la prueba falla en vez de saltarse si falta (T2.3). Cada prueba se comprueba quitando la pieza que protege, que debe hacerla fallar; el video o audio sintético tiene que provocar el caso que esa pieza resuelve y parecerse al material real en lo que importa (T2.5, 30 nov 2026: con clics de 2 kHz, sin picos entre muestras, quitar el sobremuestreo del limitador no fallaba; con clics de 5 ms que cargaban el volumen, el clip quedó en −17,7 LUFS) | `worker/tests/integration` |
 | SQL, RLS y `rpc` | pgTAP | Cada rol ve solo lo suyo; transiciones válidas e inválidas. Desde la T3.3: `rls_read` (qué lee cada rol, con un segundo cliente sin asignar y un usuario desactivado), `no_direct_writes` (7 comprobaciones estructurales sobre todo `public`, medidas con `has_*_privilege` para ver también lo heredado de `PUBLIC`, y cada escritura rechazada como admin y `anon`) e `integrity` (lo que la base garantiza, como dueño). Cada prueba fija el código y el mensaje del error, para que un rechazo por otro motivo falle. pgTAP no lleva migración: cada archivo crea la extensión dentro de su transacción, que se deshace. Las pruebas cuentan filas del seed: corren sobre la base recién reseteada (`supabase db reset` antes si se tocaron datos en Studio). Para comprobar a mano como un usuario (`set local role authenticated` y `set local request.jwt.claims`), todo va entre `begin` y `rollback`: fuera de una transacción esos ajustes no duran y la consulta devuelve vacío sin error (2 dic 2026, T3.3) | `supabase/tests` |
-| Dominio de la web | Vitest | Reglas puras (vista previa del spec combinado, diferencias entre versiones) | junto al módulo |
+| Dominio de la web | Vitest | Reglas puras (menú por rol, vista previa del spec combinado, diferencias entre versiones). Corre con `pnpm test:web` desde el 8 dic 2026 (T3.5); la primera es la de `navFor` | junto al módulo (`*.test.ts`) |
 | Componentes | Vitest + Testing Library | Solo los de lógica no trivial (tarjeta de pieza, editor de subtítulos) | junto al módulo |
 | Extremo a extremo | Playwright | Login, subir un video corto, revisar, aprobar, enviar | `apps/web/e2e` |
 | Prompts | evals | `05-prompts.md` §7 | `worker/evals` |
@@ -315,7 +318,7 @@ Los archivos generados se guardan en el repo. CI los vuelve a generar y falla si
 | Pasos | `modulo.accion` o `tipo.accion` (`clip.compose`), igual en código y en `job_steps.step_type` |
 | Errores | Worker: `RetryableError`, `PermanentError`, `BudgetExceeded`, `NeedsConfirmation` (`04-worker.md` §6.1). Web: las Server Actions devuelven `{ ok, data }` o `{ ok: false, error }` con un mensaje legible, nunca lanzan al cliente. Base de datos: las `rpc` usan `42501` sin permiso, `P0002` no existe, `55000` el estado no lo permite y `22023` argumento inválido; `23514` y `23502` (checks y columnas obligatorias de la tabla) cuentan también como argumento inválido. Las Server Actions traducen el código a `{ ok: false, error }` (`02` §5.3) |
 | Logs | JSON con `job_id`, `piece_id`, `step_id`. Nunca claves ni contenido de clientes completo |
-| Configuración | Solo por variables de entorno; `.env.example` en la raíz con todas, documentadas. Un único `.env` en la raíz: el worker lo lee como `../.env` con pydantic-settings (un `worker/.env` opcional lo sobrescribe) y se detiene con un mensaje claro si falta una clave |
+| Configuración | Solo por variables de entorno; `.env.example` en la raíz con todas, documentadas. Un único `.env` en la raíz: el worker lo lee como `../.env` con pydantic-settings (un `worker/.env` opcional lo sobrescribe) y se detiene con un mensaje claro si falta una clave; la web lo carga en `next.config.ts` con `process.loadEnvFile("../../.env")` si existe, y solo las variables con prefijo `NEXT_PUBLIC_` llegan al navegador |
 | Fechas | `timestamptz` en UTC en la base; se muestran en la zona del usuario |
 | Textos de la UI | En inglés (RNF-07), centralizados por módulo para cambiarlos fácil |
 | Idioma del código | Todo en inglés: nombres, comentarios, archivos de configuración (`.gitignore`, `.env.example`), mensajes de commit y de log. Los documentos de `docs/` siguen en español |
@@ -402,16 +405,16 @@ Scripts en el `package.json` de la raíz:
 | `pnpm dev:infra` | `supabase start` + `docker compose up minio` |
 | `pnpm dev:web` | Next.js en modo desarrollo |
 | `pnpm dev:worker` | `docker compose up worker-io worker-cpu worker-maintenance` |
-| `pnpm gen` | Tipos de Supabase + exportar esquemas + tipos TS y zod |
-| `pnpm test` | Vitest + pytest unitarios (hoy solo `test:worker`: pytest con doctests) |
+| `pnpm gen` | Tipos de Supabase + exportar esquemas + tipos TS y zod (hasta la T3.7, solo los tipos de Supabase: `supabase gen types typescript > apps/web/src/lib/database.types.ts`) |
+| `pnpm test` | Vitest + pytest unitarios: `test:worker` (pytest con doctests) y `test:web` (Vitest, desde la T3.5) |
 | `pnpm test:db` | pgTAP + pruebas de integración del worker (hoy solo pgTAP: `supabase test db`, con la pila local encendida y la base recién reseteada) |
-| `pnpm lint` | ESLint, Prettier, dependency-cruiser, Ruff, Pyright, import-linter (hoy solo `lint:worker`: Ruff lint y formato, Pyright e import-linter) |
+| `pnpm lint` | `lint:worker` (Ruff lint y formato, Pyright e import-linter) y `lint:web` (ESLint, Prettier, dependency-cruiser y `next typegen && tsc --noEmit`, desde la T3.5). `pnpm --filter web format` aplica Prettier |
 
 ## 11. CI (GitHub Actions)
 
 | Job | Pasos |
 | --- | --- |
-| `web` | instalar → `lint` → `tsc` → Vitest → dependency-cruiser |
+| `web` | `pnpm install --frozen-lockfile` → `lint:web` (ESLint, Prettier, dependency-cruiser, `tsc`) → `test:web` (Vitest) → build (la única comprobación de `server-only`). Existe desde la T3.5 (8 dic 2026); comprobación obligatoria de `protect-main` desde su PR |
 | `worker` | `uv sync --locked` → Ruff (lint y formato) → Pyright → import-linter → pytest unitario y doctests. Existe desde el 25 nov 2026 (`.github/workflows/ci.yml`) y es comprobación obligatoria de la regla `protect-main`: un PR en rojo no se puede fusionar |
 | `db` | `supabase start` → migraciones → pgTAP → pytest de integración. Existe desde el 2 dic 2026 (T3.3), hoy sin pytest de integración: CLI 3.1.0 fija (`supabase/setup-cli`), `supabase start` sin Realtime, Storage, imgproxy, Mailpit, postgres-meta, Studio, Edge Functions, Analytics ni el pooler (Auth queda: crea las tablas `auth.*` que llena el seed) y `supabase test db`. Comprobación obligatoria de `protect-main` |
 | `contracts` | `pnpm gen` → falla si hay archivos generados distintos |

@@ -76,10 +76,12 @@ if (esPython && /\/steps\//.test(ruta) && /^\s*(?:from|import)\s+\S*adapters/m.t
     'ya armados en StepContext (storage, llm, transcriber...).');
 }
 
-// 3. Todo lo de modules/*/server/ empieza con import 'server-only'.
+// 3. Todo lo de modules/*/server/ empieza con import 'server-only'. En un archivo de
+//    Server Actions va justo despues de "use server": Next exige esa directiva primero
+//    (con server-only antes, la build falla: 4 dic 2026, T3.5).
 if (esTsx && /\/apps\/web\/src\/modules\/[^/]+\/server\//.test(ruta)) {
   const primera = texto.split('\n').map((l) => l.trim())
-    .find((l) => l !== '' && !l.startsWith('//')) ?? '';
+    .find((l) => l !== '' && !l.startsWith('//') && !/^['"]use server['"];?$/.test(l)) ?? '';
   if (!/^import\s+['"]server-only['"]/.test(primera)) {
     anota('server-only', "este archivo esta en modules/*/server/ y debe empezar con " +
       "import 'server-only'; asi el build falla si lo importa un componente de cliente.");
@@ -87,15 +89,17 @@ if (esTsx && /\/apps\/web\/src\/modules\/[^/]+\/server\//.test(ruta)) {
 }
 
 // 4. Iconos de Tabler, no Lucide.
-if (esWeb && /lucide-react/.test(texto)) {
+// Solo imports: la regla de dependency-cruiser que lo prohibe tambien nombra el paquete.
+if (esWeb && /(?:from|import|require)\s*\(?\s*["']lucide-react/.test(texto)) {
   anota('iconos', 'el proyecto usa Tabler (@tabler/icons-react, trazo 1.5). Cambia el icono de ' +
     'Lucide por el equivalente de Tabler, tambien en los componentes de shadcn.');
 }
 
-// 5. La clave service_role solo sirve para crear cuentas.
-if (esWeb && /SERVICE_ROLE/.test(texto)
+// 5. La clave secreta (antes service_role) solo sirve para crear cuentas.
+// SECRET_KEY es la variable actual (SUPABASE_SECRET_KEY); sb_secret_ es el comienzo de la clave pegada a mano.
+if (esWeb && /SERVICE_ROLE|SECRET_KEY|sb_secret_/.test(texto)
     && !/\/modules\/auth\/server\//.test(ruta) && !/\/app\/api\//.test(ruta)) {
-  anota('service_role', 'la clave service_role se salta los permisos por fila y en la web solo ' +
+  anota('service_role', 'la clave secreta (SUPABASE_SECRET_KEY, antes service_role) se salta los permisos por fila y en la web solo ' +
     'se usa para crear cuentas (modules/auth/server/ o un Route Handler de admin). Las demas ' +
     'escrituras van por una rpc con la sesion del usuario.');
 }

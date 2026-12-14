@@ -551,7 +551,7 @@ Next.js llama estas funciones con la sesión del usuario (`supabase.rpc(...)`). 
 
 **Versión `n+1` sin choques:** las dos `rpc` del perfil usan la auxiliar `app.insert_profile_version`, que bloquea la fila del cliente (`select … for update`), calcula `max(version) + 1`, inserta y mueve la vigente; `save_baseline_version` hace lo mismo con la fila de `app_settings`. Un segundo guardado simultáneo espera al primero (medido: 2,2 s con el primero retenido 3 s) y queda con el número siguiente.
 
-**Crear cuentas** (RF-01) no puede ser una `rpc` porque usa la API de administración de Auth: es un Route Handler de Next.js con `service_role` que verifica que el usuario sea admin, llama `auth.admin.createUser` e inserta en `profiles`.
+**Crear cuentas** (RF-01) no puede ser una `rpc` porque usa la API de administración de Auth: es una Server Action del módulo `auth` con la clave secreta (`SUPABASE_SECRET_KEY`, que actúa como el rol `service_role`) que verifica que el usuario sea admin, llama `auth.admin.createUser` e inserta en `profiles`.
 
 ### 5.4 Archivos (MinIO/R2)
 
