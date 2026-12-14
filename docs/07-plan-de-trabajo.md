@@ -394,7 +394,7 @@ La Fase 1 queda en 4 sprints (8 semanas) en lugar de las 4 a 5 semanas del resum
 ### T3.6 · Admin: usuarios y clientes
 `web` · ~10 h
 
-1. Página de usuarios (admin): lista y formulario para crear cuenta, usando una Server Action con la clave secreta (`SUPABASE_SECRET_KEY`). ✔ Creas un operador nuevo y puede entrar.
+1. Página de usuarios (admin): lista y formulario para crear cuenta, usando una Server Action con la clave secreta (`SUPABASE_SECRET_KEY`). Antes de usar la clave, una regla de ESLint que la prohíba fuera de `modules/auth/server/`: el hook solo revisa lo que escribe Claude y no ve el código de Alex (14 dic 2026, revisión de la T3.5). ✔ Creas un operador nuevo y puede entrar; la regla falla si la clave aparece en otro módulo.
 2. Página de clientes: lista (filtrada por permisos) y formulario para crear o editar (`upsert_client`) y archivar o restaurar (`archive_client`, `restore_client`). Cada código de error de la `rpc` (`02` §5.3) se muestra como un mensaje legible.
 3. Asignar operadores y revisores a un cliente (`set_assignment`).
 4. Ver que el operador solo ve sus clientes asignados. ✔ Pruébalo con dos navegadores.

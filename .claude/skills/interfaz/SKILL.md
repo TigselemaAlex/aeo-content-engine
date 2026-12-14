@@ -12,8 +12,9 @@ Antes de escribir una pantalla, **lee `design/references/notas.md`** y mira las 
 - **Solo modo claro.** El modo oscuro no esta en el alcance del MVP.
 - **Colores solo desde el tema.** Nunca un color suelto en un componente. La paleta sale de `design/references/style-example.txt` (tema de tweakcn) con los ajustes de contraste de `notas.md`.
 - **Tipografia Manrope.** Reemplaza las fuentes del tema (Inter, Merriweather, Fira Code). La monoespaciada se usa **solo** para tiempos de video y datos.
-- **Iconos de Tabler** (`@tabler/icons-react`), trazo 1.5, de linea, sin relleno. **No uses Lucide**: si un componente de shadcn/ui lo trae, cambialo por el equivalente de Tabler. (Un hook del proyecto avisa si entra `lucide-react`.)
+- **Iconos de Tabler** (`@tabler/icons-react`), trazo 1.5, de linea, sin relleno. **No uses Lucide**: si un componente de shadcn/ui lo trae, cambialo por el equivalente de Tabler. (`pnpm lint` falla si entra `lucide-react`, por dependency-cruiser; el hook solo ve lo que escribe Claude.)
 - **Textos de la interfaz en ingles** (RNF-07), centralizados por modulo.
+- **Al probar en el navegador algo que se anima** (el menu que se pliega), mira tambien los cuadros intermedios, no solo la posicion final (8 dic 2026, T3.5: los iconos del menu saltaban mientras se animaba el ancho y terminaban bien puestos).
 - **Nada de aspecto generico:** sin degradados decorativos, sin emojis como iconos, sin sombras fuertes.
 
 ## Paleta (modo claro)
