@@ -105,11 +105,12 @@ if (esWeb && /SERVICE_ROLE|SECRET_KEY|sb_secret_/.test(texto)
 }
 
 // 6. app/ solo compone paginas: no entra a las carpetas internas de un modulo.
+// La misma regla esta en apps/web/.dependency-cruiser.cjs (app-uses-module-index): cambiar las dos.
 if (esTsx && /\/apps\/web\/src\/app\//.test(ruta)) {
-  const malImport = texto.match(/from\s+['"]@\/modules\/[^/'"]+\/(?!index['"])[^'"]+['"]/);
+  const malImport = texto.match(/from\s+['"]@\/modules\/[^/'"]+\/(?!index(?:\.server)?['"])[^'"]+['"]/);
   if (malImport) {
     anota('limites de modulo', `app/ importa ${malImport[0]}. Debe pedirlo a la API publica del ` +
-      'modulo (@/modules/<nombre>), no a sus carpetas internas.');
+      'modulo (@/modules/<nombre> o @/modules/<nombre>/index.server), no a sus carpetas internas.');
   }
 }
 

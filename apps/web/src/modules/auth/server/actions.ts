@@ -25,14 +25,17 @@ export type SignInResult = { ok: false; error: string } | null;
  * asks Supabase to sign in. Then it looks up the user's own profile: a
  * deactivated user, or one without a profile, cannot read even their own row
  * because of row level security, so "profile not found" means access denied.
- * In that case the session is closed again and the user is not let in. On
- * success it redirects to `/`.
+ * In that case the session is closed again and the user is not let in. If the
+ * profile lookup itself fails (for example Supabase is unreachable), the
+ * session is also closed and the generic `signInFailed` message is returned,
+ * so an outage is not reported as "access denied". On success it redirects
+ * to `/`.
  *
  * @param _previous - The previous result; required by `useActionState`, unused.
  * @param formData - The submitted form, with the `email` and `password` fields.
  * @returns `{ ok: false, error }` with a user-facing message when the input is
- * invalid, Supabase rejects the login, or access is denied. It never returns
- * on success.
+ * invalid, Supabase rejects the login, the profile cannot be read, or access is
+ * denied. It never returns on success.
  *
  * `wrongCredentials` is shown only when Supabase answers with the code
  * `invalid_credentials`. Any other error (Supabase down, 429 too many
@@ -53,12 +56,16 @@ export async function signIn(
   else if (error) return { ok: false, error: authMessages.signInFailed };
 
   // A deactivated user cannot read even their own profile, so both cases look the same.
-  const { data: profile } = await supabase
+  const { data: profile, error: profileError } = await supabase
     .from("profiles")
     .select("id")
     .eq("id", data.user.id)
     .maybeSingle();
 
+  if (profileError) {
+    await supabase.auth.signOut({ scope: "local" });
+    return { ok: false, error: authMessages.signInFailed };
+  }
   if (!profile) {
     await supabase.auth.signOut({ scope: "local" });
     return { ok: false, error: authMessages.accessDenied };

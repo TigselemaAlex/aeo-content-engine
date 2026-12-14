@@ -68,7 +68,7 @@ Dos colas para que un lote de clips no frene la regeneracion de un post.
 
 ## Modulos y sus tablas
 
-Cada modulo es **dueño** de sus tablas: otro modulo no las lee directamente, pide los datos por la API publica (`api.py` / `index.ts`) o reacciona a sus eventos.
+Cada modulo es **dueño** de sus tablas: otro modulo no las lee directamente, pide los datos por la API publica (`api.py` / `index.ts` e `index.server.ts`) o reacciona a sus eventos.
 
 | Modulo | Tablas propias |
 | --- | --- |

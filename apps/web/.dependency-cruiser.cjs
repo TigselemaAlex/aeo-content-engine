@@ -14,21 +14,27 @@ module.exports = {
       from: {},
       to: { couldNotResolve: true },
     },
+    // Rule 6 of .claude/hooks/check-reglas.mjs repeats this one: change both.
     {
       name: "app-uses-module-index",
-      comment: "Pages use a module only through its index.ts.",
+      comment:
+        "Pages use a module only through its index.ts or index.server.ts.",
       severity: "error",
       from: { path: "^src/app/" },
-      to: { path: "^src/modules/[^/]+/(?!index\\.ts$)" },
+      to: { path: "^src/modules/[^/]+/(?!index(\\.server)?\\.ts$)" },
     },
     {
       name: "module-uses-other-module-index",
-      comment: "A module uses another module only through its index.ts.",
+      comment:
+        "A module uses another module only through its index.ts or index.server.ts.",
       severity: "error",
       from: { path: "^src/modules/([^/]+)/" },
       to: {
         path: "^src/modules/",
-        pathNot: ["^src/modules/$1/", "^src/modules/[^/]+/index\\.ts$"],
+        pathNot: [
+          "^src/modules/$1/",
+          "^src/modules/[^/]+/index(\\.server)?\\.ts$",
+        ],
       },
     },
     {
@@ -40,6 +46,7 @@ module.exports = {
       to: {
         path: [
           "^src/modules/[^/]+/server/(?!actions\\.ts$)",
+          "^src/modules/[^/]+/index\\.server\\.ts$",
           "^src/lib/supabase/(?!browser)",
           "^src/lib/storage/",
         ],

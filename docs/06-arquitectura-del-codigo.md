@@ -40,7 +40,7 @@ flowchart TB
 
 1. **Por dominio:** el código se agrupa por lo que hace en el negocio (`clients`, `jobs`, `review`, `delivery`…), no por tipo de archivo (`controllers/`, `services/`). Todo lo de "revisión" está junto.
 2. **Hexagonal dentro de cada módulo:** el dominio no conoce la base de datos, la red ni FFmpeg. Los casos de uso hablan con el exterior a través de **puertos** (interfaces) y los **adaptadores** los implementan.
-3. **Los módulos se hablan solo por su API pública** (`index.ts` en la web, `api.py` en el worker). Nadie entra a las carpetas internas de otro módulo ni lee sus tablas directamente.
+3. **Los módulos se hablan solo por su API pública** (`index.ts` en la web, más `index.server.ts` para lo que solo corre en el servidor; `api.py` en el worker). Nadie entra a las carpetas internas de otro módulo ni lee sus tablas directamente.
 
 ---
 
@@ -113,7 +113,8 @@ apps/web/src/
 
 ```
 modules/review/
-├── index.ts          # API pública: lo único que otros importan
+├── index.ts          # API pública que puede usar el navegador (componentes, textos, tipos)
+├── index.server.ts   # API pública de servidor (lecturas de server/queries.ts); ui/ y hooks/ no la importan
 ├── domain/           # puro: reglas y tipos (p. ej., ¿se puede enviar este trabajo?)
 ├── server/           # 'server-only'
 │   ├── queries.ts    # lecturas con el cliente de Supabase del usuario (RLS)
@@ -124,11 +125,13 @@ modules/review/
 
 | Capa | Puede importar | No puede importar |
 | --- | --- | --- |
-| `app/` | `modules/*/index`, `components/ui`, `lib` | Carpetas internas de un módulo |
-| `modules/x/ui`, `hooks` | `x/domain`, `x/server/actions` (Server Actions), `components/ui`, `lib/query`, `lib/supabase/browser` | `x/server/queries`, el resto de `lib/supabase` y `lib/storage`, otros módulos internos |
-| `modules/x/server` | `x/domain`, `lib/supabase/server`, `lib/storage`, `index` de otros módulos | Código de cliente (`ui`, `hooks`, `components`) |
+| `app/` | `modules/*/index`, `modules/*/index.server`, `components/ui`, `lib` | Carpetas internas de un módulo |
+| `modules/x/ui`, `hooks` | `x/domain`, `x/server/actions` (Server Actions), `components/ui`, `lib/query`, `lib/supabase/browser` | `x/server/queries`, cualquier `index.server`, el resto de `lib/supabase` y `lib/storage`, otros módulos internos |
+| `modules/x/server` | `x/domain`, `lib/supabase/server`, `lib/storage`, `index` e `index.server` de otros módulos | Código de cliente (`ui`, `hooks`, `components`) |
 | `modules/x/domain` | Su propio `domain`, `lib/database.types.ts` (tipos generados), `zod` y `packages/schemas` | Otros paquetes npm (Supabase, Next.js, React) y módulos de Node |
 | `lib/` | Paquetes externos | `modules/` |
+
+`index.ts` no exporta nada que venga de `server/queries.ts` ni de otro archivo con `server-only`: dependency-cruiser no lo ve, lo atrapan el build (en cuanto un componente de cliente importa ese `index.ts`) y la revisión de código.
 
 Los archivos de `server/` llevan `import 'server-only'`: si un componente de cliente los importa, el build falla. Va primero, salvo en un archivo de Server Actions: ahí la directiva `"use server"` tiene que ser la primera línea (si no, el build falla) e `import 'server-only'` va justo después.
 
@@ -443,7 +446,7 @@ No hace falta tocar el orquestador, la cola ni la pantalla de revisión.
 
 ## 13. Cómo agregar un módulo nuevo
 
-1. Carpeta en `apps/web/src/modules/<nombre>` y/o `worker/src/content_engine/modules/<nombre>`, con `index.ts` / `api.py`.
+1. Carpeta en `apps/web/src/modules/<nombre>` y/o `worker/src/content_engine/modules/<nombre>`, con `index.ts` (y `index.server.ts` si exporta algo de servidor) / `api.py`.
 2. Sus tablas y sus `rpc` de escritura en migraciones nuevas: cada tabla con su `grant select`, RLS y políticas de lectura; cada `rpc` `security definer` con `search_path` vacío, el rol validado con `app.is_admin`, `app.my_role` o `app.is_assigned` y los códigos de error de §9 (fila "Errores"); todo con sus pruebas pgTAP (§9, fila "Migraciones").
 3. Agregarlo a los contratos de import-linter y dependency-cruiser.
 4. Si otro módulo necesita sus datos, lo pide por su API pública, nunca leyendo sus tablas.

@@ -9,7 +9,9 @@ import { createClient } from "@/lib/supabase/server";
  * without a profile, so those get `null` as if nobody were signed in.
  *
  * @returns `{ full_name, role }`, or `null` when there is no valid session or
- * the profile cannot be read.
+ * row level security hides the profile row.
+ * @throws The Supabase error when the profile query itself fails; it is not
+ * turned into `null`.
  */
 export async function getCurrentProfile() {
   const supabase = await createClient();
@@ -20,6 +22,7 @@ export async function getCurrentProfile() {
     .from("profiles")
     .select("full_name, role")
     .eq("id", data.claims.sub)
-    .maybeSingle();
+    .maybeSingle()
+    .throwOnError();
   return profile;
 }
