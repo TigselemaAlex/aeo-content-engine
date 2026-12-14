@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState } from "react";
+import { useActionState, useState } from "react";
 import { signIn } from "../server/actions";
 import {
   Card,
@@ -16,12 +16,13 @@ import { Button } from "@/components/ui/button";
 
 export function LoginForm() {
   const [result, formAction, pending] = useActionState(signIn, null);
+  const [email, setEmail] = useState("");
 
   return (
     <Card className="w-full max-w-md gap-6 rounded-3xl py-8 ring-0">
       <CardHeader className="px-8">
         <CardTitle className="text-2xl font-semibold">
-          {authMessages.title}
+          <h1>{authMessages.title}</h1>
         </CardTitle>
         <CardDescription>{authMessages.subtitle}</CardDescription>
       </CardHeader>
@@ -36,6 +37,8 @@ export function LoginForm() {
               required
               autoComplete="email"
               className="h-11 text-sm"
+              value={email}
+              onChange={(event) => setEmail(event.target.value)}
             />
           </div>
           <div className="flex flex-col gap-2">

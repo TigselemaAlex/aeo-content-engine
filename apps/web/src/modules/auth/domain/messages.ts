@@ -7,6 +7,7 @@ export const authMessages = {
   submitting: "Signing in...",
   invalidInput: "Enter your email and password.",
   wrongCredentials: "Wrong email or password.",
+  signInFailed: "Could not sign in. Try again.",
   accessDenied: "Your account has no access. Ask an admin.",
 } as const;
 

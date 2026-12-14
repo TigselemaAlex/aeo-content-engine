@@ -40,6 +40,10 @@ jobs:
       - name: Vitest
         run: pnpm test:web
 
+      # The only place where "server-only" is checked: the build fails if browser code imports it.
+      - name: Build
+        run: pnpm --filter web build
+
   worker:
     runs-on: ubuntu-24.04
     timeout-minutes: 15

@@ -95,10 +95,11 @@ if (esWeb && /(?:from|import|require)\s*\(?\s*["']lucide-react/.test(texto)) {
     'Lucide por el equivalente de Tabler, tambien en los componentes de shadcn.');
 }
 
-// 5. La clave service_role solo sirve para crear cuentas.
-if (esWeb && /SERVICE_ROLE/.test(texto)
+// 5. La clave secreta (antes service_role) solo sirve para crear cuentas.
+// SECRET_KEY es la variable actual (SUPABASE_SECRET_KEY); sb_secret_ es el comienzo de la clave pegada a mano.
+if (esWeb && /SERVICE_ROLE|SECRET_KEY|sb_secret_/.test(texto)
     && !/\/modules\/auth\/server\//.test(ruta) && !/\/app\/api\//.test(ruta)) {
-  anota('service_role', 'la clave service_role se salta los permisos por fila y en la web solo ' +
+  anota('service_role', 'la clave secreta (SUPABASE_SECRET_KEY, antes service_role) se salta los permisos por fila y en la web solo ' +
     'se usa para crear cuentas (modules/auth/server/ o un Route Handler de admin). Las demas ' +
     'escrituras van por una rpc con la sesion del usuario.');
 }

@@ -33,10 +33,16 @@ module.exports = {
     {
       name: "client-uses-only-server-actions",
       comment:
-        "ui/ and hooks/ run in the browser: from server/ they only import Server Actions.",
+        "ui/ and hooks/ run in the browser: from server/ they only import Server Actions, and no server-side lib.",
       severity: "error",
       from: { path: "^src/modules/[^/]+/(ui|hooks)/" },
-      to: { path: "^src/modules/[^/]+/server/(?!actions\\.ts$)" },
+      to: {
+        path: [
+          "^src/modules/[^/]+/server/(?!actions\\.ts$)",
+          "^src/lib/supabase/(?!browser)",
+          "^src/lib/storage/",
+        ],
+      },
     },
     {
       name: "server-does-not-use-client-code",

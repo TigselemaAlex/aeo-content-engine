@@ -10,6 +10,7 @@ import {
   IconLayoutSidebarLeftExpand,
   IconLogout,
   IconMovie,
+  IconPoint,
   IconUsers,
   IconVideoPlus,
   type Icon,
@@ -76,13 +77,14 @@ export function AppSidebar({
             )}
             <SidebarMenu className="gap-1 rounded-xl bg-muted/60 p-1">
               {group.items.map((item) => {
-                const ItemIcon = icons[item.href];
+                const ItemIcon = icons[item.href] ?? IconPoint;
                 return (
                   <SidebarMenuItem key={item.href}>
                     {/* shortcut: exact match only; highlight parents too once detail pages exist. */}
                     <SidebarMenuButton
                       render={<Link href={item.href} />}
                       isActive={pathname === item.href}
+                      aria-current={pathname === item.href ? "page" : undefined}
                       tooltip={item.title}
                       className={itemClass}
                     >

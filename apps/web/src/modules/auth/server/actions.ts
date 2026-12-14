@@ -22,7 +22,10 @@ export async function signIn(
 
   const supabase = await createClient();
   const { data, error } = await supabase.auth.signInWithPassword(input.data);
-  if (error) return { ok: false, error: authMessages.wrongCredentials };
+
+  if (error?.code === "invalid_credentials")
+    return { ok: false, error: authMessages.wrongCredentials };
+  else if (error) return { ok: false, error: authMessages.signInFailed };
 
   // A deactivated user cannot read even their own profile, so both cases look the same.
   const { data: profile } = await supabase
@@ -32,7 +35,7 @@ export async function signIn(
     .maybeSingle();
 
   if (!profile) {
-    await supabase.auth.signOut();
+    await supabase.auth.signOut({ scope: "local" });
     return { ok: false, error: authMessages.accessDenied };
   }
 
@@ -41,6 +44,6 @@ export async function signIn(
 
 export async function signOut(): Promise<void> {
   const supabase = await createClient();
-  await supabase.auth.signOut();
+  await supabase.auth.signOut({ scope: "local" });
   redirect("/login");
 }
