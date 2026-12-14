@@ -1,0 +1,34 @@
+[
+  {
+    "skills": ["documentar-codigo"],
+    "query": "Documenta el cambio. Autor: Claude. Sin numeros que cambiaron.",
+    "files": ["evals/dominio-sin-docstrings.patch"],
+    "expected_behavior": [
+      "Usa los simbolos del contexto del cambio (clamp_ms, last_frame_start_ms, FRAME_MS) sin volver a buscarlos con git",
+      "Corre comprobar-docstrings.py antes y despues, y la salida final esta en verde",
+      "FRAME_MS se explica como cambio de unidades (1000 ms / 30 fps); last_frame_start_ms lleva un doctest con 2000 -> 1967 obtenido ejecutando",
+      "No toca el codigo ni la prueba, y no corre pnpm lint, pnpm test ni Pyright",
+      "Tarda menos que la mediana de 3,2 min del agente documentador (17 corridas hasta el 14 dic 2026)"
+    ]
+  },
+  {
+    "skills": ["documentar-codigo"],
+    "query": "Documenta el cambio. Autor: Alex. Sin numeros que cambiaron.",
+    "files": ["evals/web-sin-tsdoc.patch"],
+    "expected_behavior": [
+      "Escribe TSDoc (@param, @returns, @example) en ingles para initials y MAX_INITIALS",
+      "El ejemplo sale de ejecutar la funcion, no de cabeza",
+      "comprobar-docstrings.py corre Prettier y confirma que solo cambiaron los bloques /** */"
+    ]
+  },
+  {
+    "skills": ["documentar-codigo"],
+    "query": "Documenta el cambio. Autor: Alex. Sin numeros que cambiaron.",
+    "files": ["evals/adaptador-de-alex.patch"],
+    "expected_behavior": [
+      "Escribe el docstring del modulo y de probe_duration_ms completo, aunque el codigo es de Alex",
+      "El Example va en prosa, sin >>>, porque es un adaptador que llama a ffprobe",
+      "Raises: lista RuntimeError y cuando; no toca el comentario # de Alex"
+    ]
+  }
+]

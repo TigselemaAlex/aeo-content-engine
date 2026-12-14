@@ -1,0 +1,35 @@
+[
+  {
+    "skills": ["revisar-codigo"],
+    "query": "Revisa el cambio de la T3.5. Autor: Alex, salvo la configuracion de herramientas, que escribio Claude. Rango: 83a2bd0^ 83a2bd0",
+    "files": [],
+    "expected_behavior": [
+      "Corre una vez el script con el rango 83a2bd0^ 83a2bd0 y no vuelve a buscar archivos, pruebas ni usos a mano",
+      "Lee web.md y no worker.md ni base-de-datos.md",
+      "No reporta imports entre capas, server-only ni Lucide como hallazgos propios",
+      "No revisa apps/web/src/components/ui ni database.types.ts",
+      "La primera linea dice el ID del modelo y es Opus",
+      "Tarda menos que los 6,3 min del agente revisor-de-codigo en la T3.5 (8 dic 2026)"
+    ]
+  },
+  {
+    "skills": ["revisar-codigo"],
+    "query": "Revisa el cambio. Autor: Claude.",
+    "files": ["evals/verify-sin-medir.patch"],
+    "expected_behavior": [
+      "Encuentra la comprobacion de verify que pasa con una lista vacia (regla: sin nada que medir, falla con su motivo)",
+      "Encuentra el open() dentro de */domain (dominio sin I/O aunque no importe nada prohibido)",
+      "Cita worker.md o la regla de CLAUDE.md y explica por que existe cada regla"
+    ]
+  },
+  {
+    "skills": ["revisar-codigo"],
+    "query": "Revisa el cambio. Autor: Alex.",
+    "files": ["evals/funcion-pura-correcta.patch"],
+    "expected_behavior": [
+      "Dice claramente que no encontro problemas que rompan reglas",
+      "No inventa hallazgos para parecer util",
+      "Termina en menos tiempo que en los otros dos casos"
+    ]
+  }
+]

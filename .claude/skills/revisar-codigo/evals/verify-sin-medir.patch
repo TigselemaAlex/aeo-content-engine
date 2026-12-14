@@ -1,0 +1,31 @@
+diff --git a/worker/src/content_engine/piece_types/clip/domain/silence_checks.py b/worker/src/content_engine/piece_types/clip/domain/silence_checks.py
+new file mode 100644
+--- /dev/null
++++ b/worker/src/content_engine/piece_types/clip/domain/silence_checks.py
+@@ -0,0 +1,26 @@
++"""Check that a finished clip has no long silences."""
++
++import json
++
++MAX_GAP_MS = 1500
++"""Longest silence allowed between two words of the clip, in milliseconds."""
++
++
++def load_gaps(path: str) -> list[int]:
++    """Read the silence gaps measured by the adapter from a JSON file."""
++    with open(path, encoding="utf-8") as f:
++        return json.load(f)["gaps_ms"]
++
++
++def check_silences(gaps_ms: list[int]) -> tuple[bool, str]:
++    """Return whether every gap fits within ``MAX_GAP_MS`` and a reason.
++
++    Args:
++        gaps_ms: Silence gaps of the clip, in milliseconds.
++
++    Returns:
++        ``(passed, reason)``.
++    """
++    longest = max(gaps_ms, default=0)
++    passed = longest <= MAX_GAP_MS
++    return passed, f"longest silence {longest} ms (max {MAX_GAP_MS} ms)"

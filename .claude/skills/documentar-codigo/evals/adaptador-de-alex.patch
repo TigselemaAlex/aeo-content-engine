@@ -1,0 +1,22 @@
+diff --git a/worker/src/content_engine/adapters/media/duration.py b/worker/src/content_engine/adapters/media/duration.py
+new file mode 100644
+--- /dev/null
++++ b/worker/src/content_engine/adapters/media/duration.py
+@@ -0,0 +1,17 @@
++import json
++import subprocess
++from pathlib import Path
++
++
++def probe_duration_ms(video: Path) -> int:
++    # ffprobe gives seconds as text; the worker counts in whole milliseconds.
++    out = subprocess.run(
++        ["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "json", str(video)],
++        capture_output=True,
++        text=True,
++        check=False,
++    )
++    if out.returncode != 0:
++        raise RuntimeError(f"ffprobe failed on {video}: {out.stderr.strip()}")
++    seconds = float(json.loads(out.stdout)["format"]["duration"])
++    return round(seconds * 1000)

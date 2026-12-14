@@ -20,7 +20,7 @@ Define cómo se organiza el código: el estilo, las carpetas, qué puede importa
 | Contratos compartidos | Los modelos Pydantic del worker son la fuente; se exportan a JSON Schema y de ahí a tipos de TypeScript y esquemas zod | Una sola definición para Claude, worker y web |
 | Reglas de dependencia | Se verifican en CI: dependency-cruiser (TypeScript) e import-linter (Python) | Que la arquitectura no se degrade con el tiempo |
 | Calidad | TypeScript estricto + ESLint + Prettier; Ruff (lint y formato, con las reglas `D` que exigen docstrings) + Pyright en modo estricto | Herramientas estándar de cada lenguaje |
-| Docstrings | Estilo Google en Python y TSDoc en TypeScript; los escribe solo el agente `documentador` y Ruff los exige en el worker (§9.1) | Cada función se entiende sin leer su código, con el mismo estilo en todo el repo |
+| Docstrings | Estilo Google en Python y TSDoc en TypeScript; los escribe solo la skill `documentar-codigo` y Ruff los exige en el worker (§9.1) | Cada función se entiende sin leer su código, con el mismo estilo en todo el repo |
 | Pruebas | Vitest y Playwright (e2e) en la web; pytest en el worker; pgTAP para SQL, RLS y `rpc` | §8 |
 
 ---
@@ -322,13 +322,13 @@ Los archivos generados se guardan en el repo. CI los vuelve a generar y falla si
 | Fechas | `timestamptz` en UTC en la base; se muestran en la zona del usuario |
 | Textos de la UI | En inglés (RNF-07), centralizados por módulo para cambiarlos fácil |
 | Idioma del código | Todo en inglés: nombres, comentarios, archivos de configuración (`.gitignore`, `.env.example`), mensajes de commit y de log. Los documentos de `docs/` siguen en español |
-| Docstrings | Todo módulo, clase y función lleva docstring en inglés: qué hace, argumentos, qué devuelve, errores que lanza y un ejemplo con números si hay una fórmula. Estilo Google en Python y TSDoc en TypeScript (§9.1). Los escribe el agente `documentador`; Ruff (reglas `D`) los exige en el worker |
+| Docstrings | Todo módulo, clase y función lleva docstring en inglés: qué hace, argumentos, qué devuelve, errores que lanza y un ejemplo con números si hay una fórmula. Estilo Google en Python y TSDoc en TypeScript (§9.1). Los escribe la skill `documentar-codigo`; Ruff (reglas `D`) los exige en el worker |
 | Git | Rama `main` protegida; ramas `feat/…`, `fix/…`; Conventional Commits; PR con CI en verde |
 | Migraciones | Una por cambio, nunca se edita una ya aplicada; cada cambio de RLS o `rpc` con su prueba pgTAP. Tablas, funciones y secuencias nacen cerradas para el navegador (`02` §5.2), así que **toda tabla nueva** da `grant select … to authenticated`, activa RLS y escribe sus políticas de lectura; **toda función nueva de `app` que usen las políticas** da `grant execute … to authenticated`; las auxiliares de una `rpc` (como `app.insert_profile_version`) **no** reciben `grant` y **no** son `security definer`, así corren con los permisos de la `rpc` que las llama; en `app` solo puede ser `security definer` una función que no escribe; toda función con `security definer` lleva `set search_path = ''` y nombres completos, y en `public` valida el rol con `app.is_admin`, `app.my_role` o `app.is_assigned`; **toda vista** de `public` usa `security_invoker = true`. Si falta algo, falla `supabase/tests/no_direct_writes.test.sql` |
 
 ### 9.1 Docstrings
 
-Un docstring se escribe para que se entienda la función **sin abrir su código**. Se escriben en inglés y los escribe solo el agente `documentador` (`.claude/agents/documentador.md`).
+Un docstring se escribe para que se entienda la función **sin abrir su código**. Se escriben en inglés y los escribe solo la skill `documentar-codigo` (`.claude/skills/documentar-codigo/`).
 
 **Estilo.** En Python, Google: secciones `Args:`, `Returns:`, `Raises:` y `Example:`. Los tipos no se repiten porque ya están en la firma (Pyright `strict`). En TypeScript, TSDoc: `@param`, `@returns`, `@throws` y `@example`.
 

@@ -20,15 +20,12 @@ Todo se carga desde aquí: **no** crees `CLAUDE.md` dentro de subcarpetas.
 | `interfaz` | Cualquier pantalla, componente o estilo de `apps/web` (paleta, Manrope, iconos Tabler, formas) |
 | `tarea-del-plan` | Ejecutar una tarea `T*.*` de `docs/07` paso a paso y cerrar su progreso |
 | `registrar-aprendizaje` | Guardar lo aprendido (de un agente, de una corrección de Alex o de un error) como barrera en código, regla o skill, sin contradecir lo ya escrito |
+| `revisar-codigo` | Revisar código contra las reglas que ningún linter comprueba, al cerrar una tarea o antes de dar un cambio por terminado. Corre aparte (Opus); recibe solo el contexto que arma `.claude/scripts/contexto-del-cambio.mjs` |
+| `documentar-codigo` | Escribir o mejorar docstrings (Python y TypeScript). Es **lo único** que los escribe: una vez por tarea, después de `revisar-codigo` y sus arreglos, solo sobre lo que cambió (orden en la skill `tarea-del-plan`). Corre aparte (Sonnet) y comprueba solo lo suyo |
+| `explicar-codigo` | Explicar código que no escribió, con números reales del tramo de prueba, y marcar dónde no coincide con `docs/`. Al cerrar una tarea, antes de aprobar el PR, si Alex acepta la explicación (se le pregunta antes de lanzarla). Corre aparte (Sonnet) sin ver la conversación; hace una página interactiva solo si hay fórmulas o un concepto nuevo |
+| `revisar-docs` | Ver si un cambio o decisión dejó los documentos incoherentes. Corre aparte (Sonnet, solo lectura) |
 
-| Agente | Úsalo para |
-| --- | --- |
-| `revisor-de-codigo` | Revisar código contra las reglas del proyecto, al cerrar una tarea o antes de dar un cambio por terminado |
-| `guardian-de-docs` | Ver si un cambio o decisión dejó los documentos incoherentes |
-| `documentador` | Escribir o mejorar docstrings (Python y TypeScript). Es **el único** que los escribe: pásalo una vez por tarea, después del revisor y sus arreglos, solo sobre lo que cambió (orden en la skill `tarea-del-plan`) |
-| `explicador` | Explicar código que no escribió, con números reales del tramo de prueba, y marcar dónde no coincide con `docs/`. Al cerrar una tarea, antes de aprobar el PR, si Alex acepta la explicación (se le pregunta antes de lanzarlo). Hace una página interactiva solo si hay fórmulas o un concepto nuevo |
-
-Los agentes no escriben reglas: las proponen en la sección "Aprendizajes" de su informe, y la sesión principal las registra con la skill `registrar-aprendizaje`.
+No hay agentes con rol fijo: las cuatro últimas skills corren aparte (`context: fork`), con su modelo y su esfuerzo en el encabezado, y reciben el contexto del cambio de `.claude/scripts/contexto-del-cambio.mjs`. Cada una tiene en su carpeta sus archivos de referencia (se leen solo cuando hacen falta) y `evals.json` con 3 pruebas. No escriben reglas: las proponen en la sección "Aprendizajes" de su informe, y la sesión principal las registra con la skill `registrar-aprendizaje`.
 
 `.claude/hooks/check-reglas.mjs` revisa automáticamente, al escribir un archivo: dominio puro, `steps` sin `adapters`, `server-only`, Lucide, `service_role`, límites de `app/`, versión de los prompts y que el código nuevo no cite tareas ni secciones de `docs/`. También pide confirmación antes de editar una migración existente. `.claude/hooks/check-on-stop.mjs` no deja terminar a Claude si cambió `worker/` y las comprobaciones del CI están en rojo (tras 3 intentos lo deja y avisa a Alex).
 
@@ -83,7 +80,7 @@ Las Fases 2, 3 y 4 **no están planificadas**: hay que escribirlas con el format
 - TypeScript `camelCase`, componentes `PascalCase`, archivos `kebab-case.ts`; Python y SQL `snake_case`; `rpc` como verbo + objeto (`approve_piece`); pasos como `modulo.accion` (`clip.compose`).
 - Server Actions devuelven `{ ok: true, data }` o `{ ok: false, error }`; nunca lanzan al cliente.
 - Configuración solo por variables de entorno, toda nueva a `.env.example`; nunca subas claves. Logs en JSON con `job_id`, `piece_id`, `step_id`.
-- Todo módulo, clase y función lleva docstring completo (qué hace, argumentos, qué devuelve, errores, ejemplo si hay fórmula), escrito por el agente `documentador` con el estilo de `docs/06` §9.1.
+- Todo módulo, clase y función lleva docstring completo (qué hace, argumentos, qué devuelve, errores, ejemplo si hay fórmula), escrito por la skill `documentar-codigo` con el estilo de `docs/06` §9.1.
 - Textos de la interfaz en inglés, y también todo el código: nombres, comentarios, configuración, commits y logs. `docs/` sigue en español. Conventional Commits; ramas `feat/…` y `fix/…`; `main` protegida.
 
 ## Comandos

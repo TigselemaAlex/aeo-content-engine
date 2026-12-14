@@ -7,7 +7,7 @@ description: Convierte lo que se aprendio trabajando (un error que se repite, un
 
 Un aprendizaje que solo queda en la conversacion se pierde. Uno que se escribe sin revisar termina en reglas repetidas o contradictorias. Esta skill es el camino del medio: **cada aprendizaje termina en un solo lugar, sin chocar con lo que ya existe**.
 
-Solo la sesion principal la ejecuta. Los agentes (`documentador`, `revisor-de-codigo`, `guardian-de-docs`, `explicador`) **proponen** aprendizajes en su informe y no los escriben: corren aparte, no pueden preguntarle a Alex y, si trabajan en paralelo, se pisarian al escribir el mismo archivo.
+Solo la sesion principal la ejecuta. Los agentes y las skills que corren aparte (`documentar-codigo`, `revisar-codigo`, `revisar-docs`, `explicar-codigo`) **proponen** aprendizajes en su informe y no los escriben: corren aparte, no pueden preguntarle a Alex y, si trabajan en paralelo, se pisarian al escribir el mismo archivo.
 
 ## 1. Decide si vale la pena guardarlo
 
@@ -26,7 +26,7 @@ Usa el **primer** lugar que sirva. Una regla en codigo corre siempre, no gasta t
 | Comprobable con codigo | Barrera: regla de Ruff, contrato de import-linter (`worker/pyproject.toml`), prueba, hook (`.claude/hooks/check-reglas.mjs`) o paso del CI (`.github/workflows/ci.yml`) | "El dominio importo `cv2`" -> contrato `forbidden` |
 | Una decision del producto o de arquitectura | Su documento de `docs/` **y** `docs/00-resumen-decisiones.md` (con fecha y motivo) | "La zona muerta vertical usa el alto de la ventana" |
 | Como hacer un tipo de tarea | La skill que ya cubre ese tema (`arquitectura`, `interfaz`, `tarea-del-plan`); una skill nueva solo si ninguna lo cubre | "Para medir un video, contar fotogramas con ffprobe -count_frames" |
-| Como debe trabajar un agente | Ese archivo en `.claude/agents/` | "El documentador comprueba el `--help` de los comandos de Typer" |
+| Como debe trabajar una skill | Su `SKILL.md` o un archivo de referencia de su carpeta | "`documentar-codigo` comprueba el `--help` de los comandos de Typer" |
 | Una regla dura que toda sesion necesita | `CLAUDE.md`, en una linea (es caro: se carga siempre) | Rara vez |
 | Como trabaja Alex (personal) | `.claude/rules/forma-de-trabajo.md` (local, no se versiona) | "Explicar las formulas con graficos" |
 
@@ -36,7 +36,7 @@ Lo que va al repositorio pasa a la agencia (RNF-09): nada personal fuera de `.cl
 
 Antes de escribir, busca con Grep las palabras clave del aprendizaje (y sus sinonimos, en español y en ingles) en:
 
-`CLAUDE.md`, `.claude/agents/`, `.claude/skills/`, `.claude/rules/`, `.claude/hooks/`, `docs/00-resumen-decisiones.md`, el documento de `docs/` del tema y, si es una barrera, `worker/pyproject.toml` y `.github/workflows/`.
+`CLAUDE.md`, `.claude/skills/`, `.claude/scripts/`, `.claude/rules/`, `.claude/hooks/`, `docs/00-resumen-decisiones.md`, el documento de `docs/` del tema y, si es una barrera, `worker/pyproject.toml` y `.github/workflows/`.
 
 Lee solo los fragmentos que aparecen, no los archivos enteros. Despues clasifica:
 

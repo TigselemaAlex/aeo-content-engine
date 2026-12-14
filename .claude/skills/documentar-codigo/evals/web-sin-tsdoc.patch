@@ -1,0 +1,16 @@
+diff --git a/apps/web/src/modules/auth/domain/initials.ts b/apps/web/src/modules/auth/domain/initials.ts
+new file mode 100644
+--- /dev/null
++++ b/apps/web/src/modules/auth/domain/initials.ts
+@@ -0,0 +1,11 @@
++export const MAX_INITIALS = 2;
++
++export function initials(fullName: string): string {
++  return fullName
++    .trim()
++    .split(/\s+/)
++    .filter(Boolean)
++    .slice(0, MAX_INITIALS)
++    .map((part) => part[0].toUpperCase())
++    .join("");
++}
