@@ -254,7 +254,7 @@ out.push(
       : '- `check-reglas.mjs` sobre las lineas nuevas: sin problemas (dominio puro, steps sin adapters, server-only, Lucide, clave secreta, limites de app/, version de prompts, sin citas, barrera del seed).',
 );
 out.push(
-  '- `pnpm lint` (y el CI) comprueba con import-linter y dependency-cruiser: capas del worker, dominio puro, modulos solo por `api.py` o `index.ts`, `app/` solo por `index.ts`, `lib/` sin `modules/`, sin Lucide. No hace falta revisarlo a mano.',
+  '- `pnpm lint` (y el CI) comprueba con import-linter y dependency-cruiser: capas del worker, dominio puro, modulos solo por `api.py` o `index.ts`/`index.server.ts`, `app/` solo por esos dos, `ui/` y `hooks/` sin `index.server.ts`, `lib/` sin `modules/`, sin Lucide. No hace falta revisarlo a mano.',
 );
 
 process.stdout.write(out.join('\n') + '\n');

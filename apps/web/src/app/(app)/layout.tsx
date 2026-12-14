@@ -3,7 +3,8 @@ import {
   SidebarProvider,
   SidebarTrigger,
 } from "@/components/ui/sidebar";
-import { AppSidebar, getCurrentProfile } from "@/modules/auth";
+import { AppSidebar } from "@/modules/auth";
+import { getCurrentProfile } from "@/modules/auth/index.server";
 import { redirect } from "next/navigation";
 import React from "react";
 

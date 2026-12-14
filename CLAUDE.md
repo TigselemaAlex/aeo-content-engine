@@ -54,7 +54,7 @@ Las Fases 2, 3 y 4 **no están planificadas**: hay que escribirlas con el format
 
 **Límites**
 
-- Código por módulo de dominio, hexagonal dentro de cada módulo. Los módulos se usan entre sí solo por su API pública: `index.ts` (web) o `api.py` (worker); nadie lee las tablas de otro módulo.
+- Código por módulo de dominio, hexagonal dentro de cada módulo. Los módulos se usan entre sí solo por su API pública: `index.ts` (web; lo de servidor, en `index.server.ts`) o `api.py` (worker); nadie lee las tablas de otro módulo.
 - El dominio es puro: nada de red, disco, base de datos ni `subprocess`. En el worker, `*/domain` no importa `psycopg`, `anthropic`, `assemblyai`, `boto3`, `mediapipe`, `playwright` ni `subprocess`.
 - Los pasos hablan con el exterior por `ports/`; los `adapters/` los implementan y `bootstrap.py` los conecta. Nadie usa la respuesta cruda de un proveedor: solo tipos internos.
 - `apps/web/src/modules/*/server/` empieza con `import 'server-only'` (en un archivo `"use server"`, la directiva va primero y `server-only` justo después). `app/` solo compone páginas; `lib/` no importa `modules/`.

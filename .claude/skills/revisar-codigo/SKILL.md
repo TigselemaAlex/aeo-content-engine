@@ -18,7 +18,7 @@ Abajo esta el **contexto del cambio**, generado por `.claude/scripts/contexto-de
 
 - No corras `git diff --stat` ni busques las pruebas o los usos de un simbolo: ya estan listados. Lee el diff solo de los archivos que vas a revisar.
 - Si el encargo trae otro rango (no `main` contra el arbol de trabajo), corre una vez `node .claude/scripts/contexto-del-cambio.mjs <base> <head>` y usa esa salida.
-- **No revises a mano** lo que comprueban `check-reglas.mjs` (su resultado esta abajo), import-linter y dependency-cruiser (`pnpm lint`): capas, dominio puro por imports, modulos por `api.py`/`index.ts`, `app/` y `lib/`, `server-only`, Lucide, citas a tareas en lineas nuevas. Si el contexto marca un problema de esas reglas, copialo como hallazgo sin volver a investigarlo.
+- **No revises a mano** lo que comprueban `check-reglas.mjs` (su resultado esta abajo), import-linter y dependency-cruiser (`pnpm lint`): capas, dominio puro por imports, modulos por `api.py`/`index.ts`/`index.server.ts`, `app/` y `lib/`, `server-only`, Lucide, citas a tareas en lineas nuevas. Si el contexto marca un problema de esas reglas, copialo como hallazgo sin volver a investigarlo.
 - Los archivos marcados "generado" (shadcn/ui, `database.types.ts`, lockfile) no se revisan.
 
 ## 2. Que leer, segun lo que cambio
