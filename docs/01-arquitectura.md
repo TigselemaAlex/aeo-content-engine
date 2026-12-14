@@ -400,10 +400,10 @@ brand/{client_id}/...                        # logos, tipografías, música, int
 
 ## 9. Seguridad y permisos (RNF-04)
 
-- **Cuentas:** correo y contraseña con Supabase Auth, registro público desactivado. El admin crea cuentas desde la app (Route Handler con `service_role`, solo en servidor). Opcional: rechazar correos que no sean del dominio de AEO.co.
+- **Cuentas:** correo y contraseña con Supabase Auth, registro público desactivado. El admin crea cuentas desde la app (Server Action del módulo `auth` con la clave secreta, solo en servidor). Opcional: rechazar correos que no sean del dominio de AEO.co.
 - **Roles:** `operator`, `admin`, `video_reviewer` en la tabla `profiles`; asignación operador↔cliente en tabla aparte. Las políticas RLS filtran clientes, trabajos y piezas por rol y asignación. Detalle en el documento 02.
 - **Realtime** respeta RLS: cada usuario solo recibe cambios de los trabajos que puede ver.
-- **Claves:** `SUPABASE_SERVICE_ROLE_KEY` y credenciales S3 solo en el servidor de Next.js y en el worker. `ANTHROPIC_API_KEY` y `ASSEMBLYAI_API_KEY` solo en el worker.
+- **Claves:** `SUPABASE_SECRET_KEY` (la clave secreta de Supabase, antes `service_role`) y credenciales S3 solo en el servidor de Next.js y en el worker. `ANTHROPIC_API_KEY` y `ASSEMBLYAI_API_KEY` solo en el worker.
 - **Escrituras del navegador:** el navegador nunca escribe estados de trabajo ni de pasos. Aprobar, comentar o regenerar pasa por Route Handlers que validan rol y estado.
 
 ### 9.1 Link compartible del paquete

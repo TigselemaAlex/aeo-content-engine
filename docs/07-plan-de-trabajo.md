@@ -380,21 +380,21 @@ La Fase 1 queda en 4 sprints (8 semanas) en lugar de las 4 a 5 semanas del resum
 **Lee antes:** `06-arquitectura-del-codigo.md` §4.
 
 **Qué vas a construir:** la app Next.js con login por correo y contraseña.
-**Qué vas a aprender:** App Router, Server Components, el cliente de Supabase en servidor y navegador, y shadcn/ui.
+**Qué vas a aprender:** App Router, Server Components, el cliente de Supabase en el servidor, y shadcn/ui.
 
 1. Crear `apps/web` con Next.js, TypeScript estricto y Tailwind. Instalar shadcn/ui.
-2. Configurar el cliente de Supabase para servidor, navegador y middleware (el código que revisa la sesión en cada página). Antes, decidir qué par de claves se usa: la CLI entrega `PUBLISHABLE_KEY`/`SECRET_KEY` y también `ANON_KEY`/`SERVICE_ROLE_KEY` (`00`, "Pendientes de decidir").
+2. Configurar el cliente de Supabase para el servidor y el proxy (el código que revisa la sesión en cada página; en Next 16 se llama `proxy.ts`, antes `middleware.ts`). El del navegador llega con Realtime, en el Sprint 4. *Claves: par publicable/secreta (`00`, fila "Proyecto web y login").*
 3. Página de login con el formulario de shadcn. ✔ Entras con el usuario del seed. Un usuario desactivado o sin perfil no lee ni su propio perfil (`02` §5.1): el login trata "perfil no encontrado" como acceso denegado.
 4. Layout con menú según el rol (el admin ve "Admin", el operador no).
-5. Generar los tipos de la base: `supabase gen types`. ✔ El editor autocompleta los nombres de las tablas.
-6. Configurar ESLint, Prettier y dependency-cruiser con las reglas de §4.2.
+5. Generar los tipos de la base: `supabase gen types`. ✔ El editor autocompleta los nombres de las tablas. *Se hizo antes del paso 4, para tipar el rol del menú; `pnpm gen` es por ahora solo `supabase gen types typescript > apps/web/src/lib/database.types.ts` (sin `--local`, obsoleto en la CLI 3.1).*
+6. Configurar ESLint, Prettier y dependency-cruiser con las reglas de §4.2. *Agregado el 8 dic 2026:* Vitest con la prueba del menú por rol, la web dentro de `pnpm lint` y `pnpm test`, y el trabajo `web` del CI (`06` §10–11).
 
-**Terminaste cuando:** cada usuario del seed entra y ve el menú de su rol.
+**Terminaste cuando:** cada usuario del seed entra y ve el menú de su rol. *Cumplido el 14 dic 2026: los 3 usuarios del seed entran y ven su menú (probado en Chrome); contraseña mala, cuenta desactivada y sin perfil muestran su mensaje y quedan sin sesión; 3 pruebas de Vitest del menú.*
 
 ### T3.6 · Admin: usuarios y clientes
 `web` · ~10 h
 
-1. Página de usuarios (admin): lista y formulario para crear cuenta, usando una Server Action con la clave de servicio. ✔ Creas un operador nuevo y puede entrar.
+1. Página de usuarios (admin): lista y formulario para crear cuenta, usando una Server Action con la clave secreta (`SUPABASE_SECRET_KEY`). ✔ Creas un operador nuevo y puede entrar.
 2. Página de clientes: lista (filtrada por permisos) y formulario para crear o editar (`upsert_client`) y archivar o restaurar (`archive_client`, `restore_client`). Cada código de error de la `rpc` (`02` §5.3) se muestra como un mensaje legible.
 3. Asignar operadores y revisores a un cliente (`set_assignment`).
 4. Ver que el operador solo ve sus clientes asignados. ✔ Pruébalo con dos navegadores.
@@ -405,7 +405,7 @@ La Fase 1 queda en 4 sprints (8 semanas) en lugar de las 4 a 5 semanas del resum
 
 **Qué vas a construir:** la pantalla donde el admin edita la voz y el Edit Spec, con historial de versiones.
 
-1. Exportar los modelos Pydantic del spec a JSON Schema y generar los tipos de TypeScript y los esquemas zod (`pnpm gen`). ✔ Una prueba valida contra el esquema el `spec` de las reglas base v1 de `supabase/seed.sql` (escrito en la T3.2 sin esquema; por ejemplo, `export.video_codec` va como `"h264"` y `03` §2.3 escribe "H.264").
+1. Exportar los modelos Pydantic del spec a JSON Schema y generar los tipos de TypeScript y los esquemas zod (`pnpm gen`, que hasta aquí solo genera los tipos de Supabase). ✔ Una prueba valida contra el esquema el `spec` de las reglas base v1 de `supabase/seed.sql` (escrito en la T3.2 sin esquema; por ejemplo, `export.video_codec` va como `"h264"` y `03` §2.3 escribe "H.264").
 2. Formulario de la voz (negocio, tono, palabras prohibidas, CTAs, glosario, autor).
 3. Formulario del Edit Spec por áreas, con estado confirmado o por confirmar en cada una. Empezar por las áreas que usa la Fase 1 (tono, CTAs, prohibido) y dejar el resto como JSON editable. Antes de llamar a `save_profile_version`, la app valida el Edit Spec con los esquemas de `pnpm gen`: la base solo comprueba que sea un objeto JSON.
 4. Cargar el Edit Spec de Guidepost a mano desde `materials/`.
